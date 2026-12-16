@@ -1,7 +1,7 @@
 # Q13: Test External-Config Isolation Plan（測試環境外部設定隔離）
 
 - **Date**: 2026-12-16
-- **Status**: In progress — Step 1 done（本機 commit；探針驗證：Neon／Groq／Gemini／Geocoding／Ollama 連線歸零，pytest 13.7s → 9s）；Steps 2–3 與 §5 唯讀查詢待做
+- **Status**: In progress — Step 1 done（本機 commit；探針驗證：Neon／Groq／Gemini／Geocoding／Ollama 連線歸零，pytest 13.7s → 9s）；§5 唯讀查詢完成（見 5.1）；Steps 2–3 待做；假資料清除待使用者決定
 - **Parent**: [`2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md`](2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md) §A.5（調查結果）；[`2026-12-16-harness-extraction-inventory.md`](2026-12-16-harness-extraction-inventory.md) §H
 - **Priority**: 最高。第 1 步排在 Q8 之前；第 2、3 步在 C1 之前完成。
 - **Push freeze**：第 1 步完成前 PickForMe **不 push**（pre-push hook 會在本機跑 pytest，每次都會寫入正式 Neon）。文件與程式可先在本機 commit，第 1 步完成後一起 push。
@@ -126,6 +126,30 @@ autouse fixture 維持 Q11 的 `setenv`／`setattr(ENVIRONMENT)`。
 8. 記下 Neon point-in-time restore 的保留期限，作為若要還原時的參考（從 Neon 主控台確認，不由本步驟操作）。
 
 **清除假資料不在本步範圍**，結果回報後另經使用者同意。
+
+### 5.1 查詢結果（2026-12-16 執行；`conn.read_only=True`，已斷言 `transaction_read_only = on`，只有 SELECT）
+
+**正式資料中確實有測試假資料，但沒有 trace 被刪除的跡象。**
+
+| 項目 | 結果 |
+|---|---|
+| `restaurants` 總數 | 331（321 筆為 `ChIJ…` 真實 Google Place ID） |
+| `test_yamatoshi_place_id`（目前 `test_case11` 使用的 ID） | **不存在**。推測原因：較早的假資料 `test_yamatoshi_id` 已佔用同一個 `tabelog_url`（`UNIQUE`），之後每次 upsert 都因唯一鍵衝突失敗並被吞掉（推測，未重現） |
+| 疑似測試假資料（`restaurants`） | **10 筆**：`place_katsu_123`、`place_sutadon_999`、`test_yamatoshi_id`（2026-10-11 08:11–08:54 UTC）；`p1`–`p6`（`Shop 1`–`Shop 6`）、`place_pharos_123`（2026-10-24 16:51 UTC） |
+| 對應 `tabelog_cache` | 2 筆：`place_sutadon_999`、`test_yamatoshi_id`（**假 place ID 對應到真實 Tabelog 網址**） |
+| `agent_runs` | 148 筆（2026-10-09～2026-12-13），遠低於 500 筆水位 → 自動歸檔的 DELETE **從未被觸發** |
+| 本機歸檔的 50 個 run_id | **50/50 仍在 `agent_runs`**，48/50 在 `agent_steps` → 2026-10-10 那次歸檔沒有刪除資料（應為不刪除的手動歸檔） |
+| 最早的 `agent_runs` | 2026-10-09 03:48 UTC，與歸檔的最早紀錄一致 → 無舊資料被刪除的跡象 |
+| 測試用 chat_id 的 `agent_runs` | `999`：18 筆（2026-10-09～2026-11-13）；`12345`：2 筆（2026-11-13） |
+| 測試用 chat_id 的 `chat_sessions` | `999`、`12345` 各 1 筆（2026-11-13） |
+| `prewarm_jobs` | 7 筆，全部 `completed`（無 `failed`，devops 的自動修復 UPDATE 不會有作用對象） |
+| 舊 OneDrive checkout | 路徑已不存在，無法檢查 |
+
+**旁證**：2026-11-13 14:39–14:56 UTC（台北 22:39–22:56）的測試 chat_id 紀錄，與當晚 22:41、22:57 的 commit／push 時間吻合，符合「pre-push 在本機跑測試時寫入」。2026-11-13 之後沒有新的測試 chat_id 紀錄，表示寫入 `agent_runs`／`chat_sessions` 的測試路徑之後已被 mock 掉；目前仍會寫入的只有 `test_case11` 的 upsert（且推測一直因唯一鍵衝突而失敗）。
+
+**Neon PITR 保留期限**：需在 Neon 主控台確認（本步驟未操作）。
+
+**待使用者決定的清除項目**（共 34 筆，未刪除）：`restaurants` 10 筆（`tabelog_cache` 的 2 筆會隨 `ON DELETE CASCADE` 一併刪除）、`agent_runs` 20 筆（及其 `agent_steps`）、`chat_sessions` 2 筆。
 
 ---
 
