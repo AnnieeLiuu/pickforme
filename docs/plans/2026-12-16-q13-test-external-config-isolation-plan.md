@@ -1,7 +1,7 @@
 # Q13: Test External-Config Isolation Plan（測試環境外部設定隔離）
 
 - **Date**: 2026-12-16
-- **Status**: In progress — Step 1 done（本機 commit；探針驗證：Neon／Groq／Gemini／Geocoding／Ollama 連線歸零，pytest 13.7s → 9s）；§5 唯讀查詢完成（見 5.1）；Steps 2–3 待做；假資料清除待使用者決定
+- **Status**: In progress — Step 1 done（本機 commit；探針驗證：Neon／Groq／Gemini／Geocoding／Ollama 連線歸零，pytest 13.7s → 9s）；§5 唯讀查詢完成、測試假資料已刪除（見 5.1）；Steps 2–3 待做
 - **Parent**: [`2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md`](2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md) §A.5（調查結果）；[`2026-12-16-harness-extraction-inventory.md`](2026-12-16-harness-extraction-inventory.md) §H
 - **Priority**: 最高。第 1 步排在 Q8 之前；第 2、3 步在 C1 之前完成。
 - **Push freeze**：第 1 步完成前 PickForMe **不 push**（pre-push hook 會在本機跑 pytest，每次都會寫入正式 Neon）。文件與程式可先在本機 commit，第 1 步完成後一起 push。
@@ -149,7 +149,11 @@ autouse fixture 維持 Q11 的 `setenv`／`setattr(ENVIRONMENT)`。
 
 **Neon PITR 保留期限**：需在 Neon 主控台確認（本步驟未操作）。
 
-**待使用者決定的清除項目**（共 34 筆，未刪除）：`restaurants` 10 筆（`tabelog_cache` 的 2 筆會隨 `ON DELETE CASCADE` 一併刪除）、`agent_runs` 20 筆（及其 `agent_steps`）、`chat_sessions` 2 筆。
+**測試假資料清除：已刪除（2026-12-16，使用者核可）**
+- 範圍：`restaurants` 10 筆（`place_katsu_123`、`place_sutadon_999`、`test_yamatoshi_id`、`p1`–`p6`、`place_pharos_123`）、chat_id `999`／`12345` 的 `agent_runs` 20 筆、`chat_sessions` 2 筆；外鍵 `ON DELETE CASCADE` 連帶刪除 `tabelog_cache` 2 筆、`agent_steps` 52 筆（`review_embeddings` 0 筆，`prewarm_jobs` 無相關列）。
+- 做法：先以唯讀連線完整匯出（含相依資料與外鍵盤點）；再於**同一個交易**內以備份中的明確 id 清單刪除，每一步核對筆數，不符即 rollback。
+- 驗證：刪除前筆數與備份完全一致（restaurants 10、tabelog_cache 2、review_embeddings 0、agent_runs 20、agent_steps 52、chat_sessions 2）→ DELETE 筆數 restaurants 10、agent_runs 20、chat_sessions 2 → commit 前交易內查詢全部為 0 → commit 後以新的唯讀連線再查，全部為 0。
+- **備份檔只存在原本那台電腦**：`C:/Users/User/pickforme-backups/2026-12-16-neon-test-rows-backup.json`（不在 repo 內）。還原只能靠此備份或 Neon PITR。
 
 ---
 
