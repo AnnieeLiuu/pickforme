@@ -24,7 +24,7 @@ Welcome to **PickForMe** — a high-performance Japan Food AI Agent system built
 
 ## 🛡️ Pre-push Quality Assurance Guidelines (CI Fail Prevention)
 
-Before issuing any `git push` to remote (GitLab CI), AI Agents and developers **MUST** run the following verification steps:
+Before issuing any `git push` to remote (GitHub Actions CI), AI Agents and developers **MUST** run the following verification steps:
 
 ```bash
 python -m ruff format src/ tests/ && python -m ruff check src/ tests/ && python -m mypy src/ && pytest

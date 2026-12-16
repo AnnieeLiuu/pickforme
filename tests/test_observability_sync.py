@@ -1,4 +1,4 @@
-"""Observability and GitLab Pages Synchronization Contract Test.
+"""Observability and GitHub Pages Synchronization Contract Test.
 
 Ensures that any state machine changes (FSM States, Step Payloads, Foodie Ranking)
 are always compatible with src/eval/reporter.py and produce valid HTML dashboard reports.

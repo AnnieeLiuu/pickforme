@@ -1,6 +1,6 @@
 # 🍱 PickForMe 全鏈路可觀測性設計憲章 (OBSERVABILITY_DESIGN_SYSTEM.md)
 
-本文件定義 **PickForMe GitLab / GitHub Pages 全景河流圖可觀測性看板 (`public/index.html`)** 之核心設計哲學、視覺語意標準、日本餐飲領域邏輯與資訊階層規範。
+本文件定義 **PickForMe GitHub Pages 全景河流圖可觀測性看板 (`public/index.html`)** 之核心設計哲學、視覺語意標準、日本餐飲領域邏輯與資訊階層規範。
 
 ---
 

@@ -339,7 +339,7 @@ class SkillRegistry:
 | `generate_markdown_report` / `generate_html_dashboard` | `src/eval/reporter.py:76, 124` | HTML 以字串 replace 改寫 `templates/river_dashboard.html` 中的 PickForMe 標題 |
 | `scripts/run_eval.py:20-171` | CLI：`--live/--limit/--output-html/--output-md/--dry-run`；從 Neon（`scripts.analyze_traces.fetch_live_data_from_db`）或 DuckDB 冷層 Parquet（`data/cold_archive/**/agent_runs_*.parquet`）讀真實 trace；回傳 exit code 作 CI gate |
 
-呼叫者：`scripts/run_eval.py`、Git pre-push hook / GitLab CI（`--dry-run`）、`tests/test_eval.py`、`tests/test_observability_sync.py`。
+呼叫者：`scripts/run_eval.py`、Git pre-push hook（`--dry-run`）、GitHub Actions `pages` job（main）、`tests/test_eval.py`、`tests/test_observability_sync.py`。
 
 ### D.2 通用 vs. 綁定
 
@@ -522,7 +522,7 @@ class StepRecorder:
 
 ## E.7 跨元件的建置與型別風險
 
-- **git 依賴目前裝不起來**：`Dockerfile:1,10-12` 與 `.gitlab-ci.yml:11` 都用 `python:3.11-slim`，未安裝 git（Dockerfile 只裝 curl）。`pip install git+https://...` 會失敗。可選：映像加裝 git，或改裝 tag 的 wheel/tarball URL（`https://.../archive/vX.Y.Z.tar.gz` 不需要 git）。私有 repo 另需在 Cloud Build／GitLab CI 注入 token。
+- **git 依賴目前裝不起來**：`Dockerfile:1,10-12` 用 `python:3.11-slim`（`.gitlab-ci.yml:11` 亦同，GitLab 已停用、檔案已移除），未安裝 git（Dockerfile 只裝 curl）。`pip install git+https://...` 會失敗。可選：映像加裝 git，或改裝 tag 的 wheel/tarball URL（`https://.../archive/vX.Y.Z.tar.gz` 不需要 git）。私有 repo 另需在 Cloud Build／GitLab CI 注入 token。
 - **依賴宣告分散**：CI 先 `pip install -r requirements.txt` 再 `pip install -e .`；`pyproject.toml` 缺多數依賴（含 langfuse）。harness 依賴要寫進 `requirements.txt`，並在 pyproject 同步。
 - **mypy 邊界失效**：`pyproject.toml` 設 `ignore_missing_imports = true`。harness 若未附 `py.typed`，PickForMe 端所有 harness 型別都被當成 `Any`，CI 型別檢查在邊界上靜默失效。harness 必須附 `py.typed`，並在自己的 repo 跑 mypy。
 

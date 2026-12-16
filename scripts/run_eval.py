@@ -34,7 +34,7 @@ async def main() -> int:
         "--output-html",
         type=str,
         default="public/index.html",
-        help="HTML 儀表板輸出路徑 (預設: public/index.html 供 GitLab Pages 使用)",
+        help="HTML 儀表板輸出路徑 (預設: public/index.html 供 GitHub Pages 使用)",
     )
     parser.add_argument(
         "--output-md",
@@ -149,7 +149,7 @@ async def main() -> int:
             live_runs=live_runs,
             live_steps_by_run=live_steps,
         )
-        print(f"🌐 GitLab Pages HTML 儀表板已生成至: {html_path.resolve()}")
+        print(f"🌐 GitHub Pages HTML 儀表板已生成至: {html_path.resolve()}")
     else:
         import tempfile
 

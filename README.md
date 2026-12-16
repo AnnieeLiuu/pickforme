@@ -18,10 +18,10 @@
    - **State 2 (階梯搜尋)**：Google Places 智慧階梯搜尋（800m ➔ 1200m ➔ 1800m）並精算步行距離與分鐘數。
    - **State 3 (平行對齊)**：`asyncio.gather` 平行抓取與 Neon 快取比對，遇 403 WAF 阻擋秒級降級至 Web Grounding 備援取得真實評分與百名店標章。
    - **State 4 (單次合成)**：單次 Prompt 生成高美感卡片，日文原名 Code 區塊與步行距離置頂。
-2. **4-Tier 離線評測體系與 GitLab Pages 儀表板 (LLMOps Benchmark & Gatekeeping)**：
+2. **4-Tier 離線評測體系與 GitHub Pages 儀表板 (LLMOps Benchmark & Gatekeeping)**：
    - **全面覆蓋型黃金題庫**：收錄 20 組真實旅遊邊界場景（地名錯字、多地標、長尾口感、多輪換批、特定店家追問、缺地標反問）。
    - **量化守門 (Gatekeeper)**：嚴格驗證 Tier 1 意圖抽取率 (100%)、Tier 2 實體解析 F1 (1.00)、Tier 3 護欄合規 (100%)，未達標自動阻擋 Merge。
-   - **視覺化儀表板**：自動編譯現代深色科技感 HTML 儀表板 (`public/index.html`)，無縫串接 GitLab Pages 自動化發布。
+   - **視覺化儀表板**：自動編譯現代深色科技感 HTML 儀表板 (`public/index.html`)，無縫串接 GitHub Pages 自動化發布（`.github/workflows/ci.yml`）。
 3. **多輪推薦換批、去重防撞店與自適應擴圈 (Multi-Turn Exploration & Deduplication)**：
    - **雙層在地特色美食與飲食文化導覽 (`LocalSpecialtyGuideService`)**：不知道該吃什麼時（如詢問「神保町有什麼特色美食？」），結合 Tier 1 考據知識庫與 Tier 2 Yahoo Japan 真實網頁 Grounding 介紹當地 3 大名物與歷史文化故事；下一輪回覆 `1`/`2`/`3` 即可 0ms 鎖定該品類獵店，或回覆「直接推薦」直接挑出周邊最高分餐廳。
    - **已看過店家累積排除**：當使用者詢問「還有更多推薦嗎」或「換一批」時，系統自 `chat_sessions` 自動累積歷史看過之 Place ID，新清單保證不撞店。
@@ -107,7 +107,7 @@ PickForMe/
 │   ├── SOP_ROOT_CAUSE_DEBUGGING.md   # 全景河流圖、6維個案盤點矩陣與根因排查SOP
 │   ├── tabelog_structure.md# Tabelog DOM 解析規則與 CSS 選擇器
 │   └── plans/              # 各階段實作計畫書與進度
-├── public/                 # GitLab/GitHub Pages 全景河流圖展示看板 (index.html)
+├── public/                 # GitHub Pages 全景河流圖展示看板 (index.html)
 ├── scripts/
 │   ├── agent_bridge_server.py # IDE Agent 遠端協同橋接伺服器
 │   ├── analyze_traces.py      # DuckDB OLAP 分析與 Pipeline 深潛報表
@@ -198,7 +198,7 @@ python -m src.worker.prewarm
 python scripts/analyze_traces.py --latest
 ```
 
-### 5. 執行 4-Tier 離線評測與生成 GitLab Pages 儀表板
+### 5. 執行 4-Tier 離線評測與生成 GitHub Pages 儀表板
 
 ```bash
 # 100% 確定性離線回放並產出 public/index.html 儀表板
@@ -228,7 +228,7 @@ python scripts/run_eval.py --live
 
 ## 🛡️ 程式碼品質與 CI 驗證 (Quality Assurance)
 
-本專案配置 Git pre-push hook 與 GitLab CI Pipeline，推送前請確保通過以下四大檢查：
+本專案配置 Git pre-push hook 與 GitHub Actions CI（`.github/workflows/ci.yml`），推送前請確保通過以下四大檢查：
 
 ```bash
 # 1. 程式碼自動格式化

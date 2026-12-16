@@ -230,14 +230,14 @@
           <text x="117" y="652" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">Docker</text>
         </g>
 
-        <!-- Arrow: GitHub Actions / GitLab CI -> Docker (Left arrow) -->
+        <!-- Arrow: GitHub Actions CI -> Docker (Left arrow) -->
         <line x1="220" y1="646" x2="183" y2="646" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow-dark)"/>
 
-        <!-- GitHub Actions / GitLab CI Node -->
+        <!-- GitHub Actions CI Node -->
         <g id="node-ci" filter="url(#shadow)">
           <rect x="228" y="622" width="130" height="48" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
-          <text x="250" y="652" font-size="14">🦊</text>
-          <text x="300" y="652" text-anchor="middle" font-size="11" font-weight="800" fill="#1e293b">GitLab CI</text>
+          <text x="236" y="652" font-size="14">⚙️</text>
+          <text x="307" y="652" text-anchor="middle" font-size="11" font-weight="800" fill="#1e293b">GitHub Actions</text>
         </g>
       </g>
 
@@ -276,11 +276,11 @@
       <path d="M 90 270 L 12 270 L 12 527 L 47 527" fill="none" stroke="#334155" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow-dark)"/>
 
       <!-- 6. QUALITY TO SHIP (THE CRITICAL CI GATE ARROW):
-           Direct downward arrow from Pytest into GitLab CI -->
+           Direct downward arrow from Pytest into GitHub Actions CI -->
       <line x1="320" y1="550" x2="320" y2="614" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow-dark)"/>
 
       <!-- 7. SHIP TO DEPLOY:
-           Arrow from GitLab CI directly into GCP Cloud Run -->
+           Arrow from GitHub Actions CI into GCP Cloud Run (deploy currently manual via scripts/deploy_cloud_run.sh) -->
       <path d="M 358 646 L 397 646" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow-dark)"/>
 
       <!-- ================= BOTTOM TAGLINE ================= -->

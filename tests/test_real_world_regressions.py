@@ -3,7 +3,7 @@
 本檔案收錄系統在生產環境與真實使用者交互中踩過、排查並根除的 7 大經典戰役。
 每個案例皆源於真實 Bug 現場，透過 Mock-backed 單元化固化，保證：
 1. 0ms 離線執行、零外部 API 配額消耗。
-2. 納入 GitLab CI / Pre-push 守門防線，徹底杜絕歷史問題二次復發 (Prevent Regressions)。
+2. 納入 GitHub Actions CI / Pre-push 守門防線，徹底杜絕歷史問題二次復發 (Prevent Regressions)。
 """
 
 import asyncio

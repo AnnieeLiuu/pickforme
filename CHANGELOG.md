@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Removed
+- **移除已停用的 GitLab CI (`.gitlab-ci.yml`)**：CI 統一為 GitHub Actions (`.github/workflows/ci.yml`)。AGENTS.md、README、`docs/ARCHITECTURE.md`、`docs/OBSERVABILITY_DESIGN_SYSTEM.md`、技術棧圖 (`docs/assets/production_ai_agent_stack.*`)、`scripts/run_eval.py` 輸出文字、測試 docstring 與儀表板模板 (`src/eval/templates/river_dashboard.html`) 中的 GitLab 字樣改為 GitHub Actions，並重新生成 `public/index.html`（Playwright 實機驗收：0 console errors、模式切換與 trace 點選正常）。`docs/ARCHITECTURE.md` 移除與實際不符的「GitLab Secret Detection」描述。
+  - GitLab CI 有、GitHub Actions 尚未涵蓋（待決定）：`deploy-cloud-run` 自動／手動部署 job（目前改以 `scripts/deploy_cloud_run.sh` 手動部署）、PR／非 main 分支的 4-Tier eval gate、pytest 覆蓋率與 JUnit 報告。
+
 ### Changed
 - **老饕主題錨定與專門店 vs 附餐名店柔性排序 (`config/skills/scenarios/card-synthesis.md`, `src/agent/skill_loader.py`, `src/agent/stages/synthesis.py`, `src/agent/stages/enrichment/scoring.py`, `src/agent/stages/enrichment/orchestrator.py`, `tests/test_real_world_regressions.py`)**：
   - 依生產追蹤 `78f550aa`（「靜岡 親子丼」➔ 推薦戶隱蕎麥麵店且必點寫蕎麥麵、理由通篇大讚蕎麥麵）修復：Stage 4 卡片生成新增「老饕主題一致性與複合名店規範」，`must_order` 嚴格鎖定目標料理或其套餐，推薦理由自然帶出複合名店背景並闡明常客推薦目標料理之風味特色（為什麼值得吃）；Stage 3 `scoring.py` 依 Tabelog genre / 店名動態實施專門店加權 `+0.10` 與附餐名店柔性降權 `-0.10`（總差額 `0.20`），既確保專門店優先排列，亦保護 3.50+ 分老饕名店不被評分倒掛擠掉（Case 56）。

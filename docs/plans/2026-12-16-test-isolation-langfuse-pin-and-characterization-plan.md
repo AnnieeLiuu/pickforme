@@ -20,7 +20,7 @@
   ```
 
 - 後果：本機 `.env` 含 `ENVIRONMENT=development` 與 Langfuse key 時，凡經過全域 `telemetry`（`src/services/telemetry.py:247`）的測試（例如走 `LLMClient._call_openai_compatible_api` → `telemetry.record_generation`、`pipeline.run_pipeline` → `telemetry.start_trace`）都可能建立真實 Langfuse client 並送出資料。違反 AGENTS.md「0ms 離線 Mock 原則」。
-- CI 影響：GitLab CI 映像內沒有 `.env`，預計不設 Langfuse key → 只影響本機（以及任何有 `.env` 的開發機）。需在實作時確認 CI variables 未設 `LANGFUSE_*`。
+- CI 影響：GitHub Actions 的 `test` job 沒有 `.env`、不注入 secrets → 只影響本機（以及任何有 `.env` 的開發機）。GitLab 已停用，不適用。
 
 ### A.2 修正
 
@@ -85,7 +85,7 @@ TDD 順序：先加測試 → 在未修正的 conftest 下跑，確認 **紅燈*
 
 **CI 與本機的差別**
 - **GitHub Actions**（`origin` 為 GitHub）`test` job 沒有注入 secrets → `DATABASE_URL` 取預設值 `postgresql://postgres:postgres@localhost:5432/pickforme_test`（`src/config.py:10`），連不上、錯誤被吞；API key 全空，Groq／Gemini 被跳過。**但** Yahoo 爬蟲與無 key 的 Google Geocoding 請求在 CI 上仍會真的發出去。`pages` job 刻意注入正式 `DATABASE_URL` 給 `run_eval.py`（僅讀）。
-- **GitLab CI**（AGENTS.md 提到；`.gitlab-ci.yml` 仍存在）：deploy job 使用 `$DATABASE_URL` 等專案變數。GitLab 專案變數預設會注入**所有** job（除非設為 protected／限定環境），因此 `pytest-job` 是否拿得到正式 DB 與 key **無法從 repo 判斷**，需到 GitLab 設定確認，或確認 GitLab 是否仍在使用。
+- **GitLab CI**：GitLab 已停用，不適用（使用者 2026-12-16 確認；`.gitlab-ci.yml` 已移除）。
 - 這些測試在本機與 CI 都會通過，因為連線錯誤都被程式吞掉——所以平常看不出來。
 
 **建議修法（另立計畫，暫稱 Q13）**
