@@ -19,6 +19,9 @@
   - `apply_deterministic_constraints` 新增結構化 `constraint_warnings`（記錄 `budget`、`payment`、`hours`、`dietary` 違規明細）；`execute_state_4_synthesis` 改為要求 LLM 輸出 `{"stores": [{"index", "reason", "must_order"}], "tip"}` 精簡 JSON 並由 Python 確定性拼裝客觀欄位、單店差異標註與 `search_meta` 候選數透明說明（Gemini fallback 放寬 `max_tokens=1500`，Groq 維持 `800`，並新增 Case 52）。
 
 ### Fixed
+- **測試環境隔離本機 `.env` 與正式服務 (`tests/conftest.py`, `tests/test_real_world_regressions.py`, `tests/test_bot.py`, `.github/workflows/ci.yml`)**：
+  - 根因：`settings` 單例於 import 時讀取本機 `.env`，Q11 僅覆寫 `ENVIRONMENT`。以阻斷式網路探針實測，本機測試會連線正式 Neon：`test_case11` 每次 upsert 假資料至 `restaurants`／`tabelog_cache`，兩個 prewarm 測試會在背景觸發 `auto_archive_by_watermark`（正式 `agent_runs` 超過 500 筆時於本機 DELETE）；另會呼叫真實 Groq、Gemini、Google Geocoding 與 Ollama。錯誤皆被吞掉，測試全綠因此未被察覺。
+  - 修正：conftest 於 import src 前將 `DATABASE_URL`、`IDE_AGENT_BRIDGE_URL` 指向 `invalid.invalid`、`OLLAMA_ENABLED=false`、動態清空所有 KEY／TOKEN／SECRET 欄位，並以 `Settings(_env_file=None)` 覆寫單例（等同 CI）；autouse fixture 以 stub 取代全域 `db_pool`、停用 GCS 上傳。新增 Case 61 與 webhook secret 驗證測試（原本僅靠 CI 的 `TELEGRAM_WEBHOOK_SECRET=ci_dummy_secret` 間接覆蓋，該變數一併移除）。Yahoo 爬蟲與 autouse 網路守門留待 Q13 第 2、3 步。
 - **儀表板 JS 語法檢查測試在 Windows 繁中環境的編碼錯誤 (`tests/test_observability_sync.py`)**：
   - `test_dashboard_html_encoding_and_js_syntax` 以 `subprocess.run(text=True)` 將儀表板 JS 傳給 `node` 時未指定編碼，在預設 cp950 的 Windows 環境無法編碼 emoji 而失敗（CI 映像無 node 故未觸發）；改為明確 `encoding="utf-8"`。
 - **測試期間全域 settings 真正鎖定為 `test` 環境 (`tests/conftest.py`, `tests/test_real_world_regressions.py`)**：

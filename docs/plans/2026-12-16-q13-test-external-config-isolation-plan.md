@@ -1,7 +1,7 @@
 # Q13: Test External-Config Isolation Plan（測試環境外部設定隔離）
 
 - **Date**: 2026-12-16
-- **Status**: Reviewed (ready with fixes, all applied — see §8) — awaiting user confirmation to implement
+- **Status**: In progress — Step 1 done（本機 commit；探針驗證：Neon／Groq／Gemini／Geocoding／Ollama 連線歸零，pytest 13.7s → 9s）；Steps 2–3 與 §5 唯讀查詢待做
 - **Parent**: [`2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md`](2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md) §A.5（調查結果）；[`2026-12-16-harness-extraction-inventory.md`](2026-12-16-harness-extraction-inventory.md) §H
 - **Priority**: 最高。第 1 步排在 Q8 之前；第 2、3 步在 C1 之前完成。
 - **Push freeze**：第 1 步完成前 PickForMe **不 push**（pre-push hook 會在本機跑 pytest，每次都會寫入正式 Neon）。文件與程式可先在本機 commit，第 1 步完成後一起 push。

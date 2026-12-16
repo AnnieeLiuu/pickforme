@@ -112,6 +112,7 @@ flowchart TD
    - 先在 `src/models/` 建立強型別模型，定義不可打破的 System Invariants。
 5. **步驟 5：Red-Green 測試固化與全域驗證**：
    - 先在測試集還原失敗（Red），實裝轉綠（Green），並執行全量測試確認無歷史倒退。
+   - 測試一律在隔離設定下執行（見 `docs/ARCHITECTURE.md`「測試設定隔離約定」）：不得依賴本機 `.env`、正式 Neon 或真實外部 API；需要特定設定時以 `monkeypatch` 顯式注入。
 
 ---
 

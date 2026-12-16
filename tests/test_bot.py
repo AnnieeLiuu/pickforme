@@ -185,3 +185,30 @@ async def test_markdown_to_telegram_html_and_parse_mode_html():
     kwargs = mock_bot.send_message.call_args.kwargs
     assert kwargs["parse_mode"] == "HTML"
     assert "<code>麺匠_竹虎</code>" in kwargs["text"]
+
+
+@pytest.mark.asyncio
+async def test_telegram_webhook_rejects_missing_or_wrong_secret_token():
+    """Webhook secret 驗證（src/bot/webhook.py:30-31）
+
+    原本只在 CI 透過 workflow 的 TELEGRAM_WEBHOOK_SECRET=ci_dummy_secret 間接覆蓋；Q13 讓測試期間
+    所有 SECRET 欄位為空後，改為在此顯式設定 secret 驗證三種情況。
+    """
+    payload = {"update_id": 2001, "message": {"message_id": 1, "from": {"id": 1}, "chat": {"id": 1}, "text": "/start"}}
+    transport = ASGITransport(app=app)
+    with (
+        patch.object(settings, "TELEGRAM_WEBHOOK_SECRET", "expected-secret"),
+        patch("src.bot.webhook.bot_handler.handle_update", new_callable=AsyncMock) as mock_handle,
+    ):
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            resp_missing = await ac.post("/api/telegram/webhook", json=payload)
+            resp_wrong = await ac.post(
+                "/api/telegram/webhook", json=payload, headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"}
+            )
+            resp_ok = await ac.post(
+                "/api/telegram/webhook", json=payload, headers={"X-Telegram-Bot-Api-Secret-Token": "expected-secret"}
+            )
+    assert resp_missing.status_code == 403
+    assert resp_wrong.status_code == 403
+    assert resp_ok.status_code == 200
+    mock_handle.assert_called_once()

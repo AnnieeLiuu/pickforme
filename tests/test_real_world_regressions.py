@@ -4439,3 +4439,73 @@ def test_case_60_global_settings_forced_to_test_environment_blocks_langfuse(monk
         manager = TelemetryManager()
         assert manager._get_client() is None
         mock_langfuse_cls.assert_not_called()
+
+
+# ==============================================================================
+# Case 61: 本機 .env 的正式連線設定（Neon DATABASE_URL、API key、IDE bridge）漏進測試
+# ==============================================================================
+async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_path: Any) -> None:
+    """Case 61: 測試期間的 settings 必須等同「無 .env 的 CI」，且無任何通往正式服務的設定
+
+    [根本原因]
+    - `src/config.py` 的 `settings` 單例於 import 時讀取本機 `.env`。Q11 (Case 60) 只覆寫了
+      `ENVIRONMENT`，其餘如 `DATABASE_URL`（正式 Neon）、Groq／Gemini／Google Places／Telegram key
+      仍進入測試。以阻斷式網路探針實測：`test_case11` 每次都會 upsert 假資料到正式
+      `restaurants`／`tabelog_cache`，兩個 prewarm 測試會在背景觸發 `auto_archive_by_watermark`
+      （正式 `agent_runs` 超過 500 筆時於本機 DELETE）。錯誤都被程式吞掉，測試全綠所以看不出來。
+
+    [防禦邏輯]
+    - conftest 於 import src 前把 `DATABASE_URL`、`IDE_AGENT_BRIDGE_URL` 指向 RFC 2606 保留網域
+      `invalid.invalid`、`OLLAMA_ENABLED=false`，並把 `Settings.model_fields` 中名稱以 KEY／TOKEN／SECRET
+      結尾的欄位（動態列舉）設為空字串；再以 `Settings(_env_file=None)` 的值覆寫單例 → 等同 CI。
+    - autouse fixture 以 stub 取代全域 `db_pool`（所有呼叫端經 `get_db_pool` 取得）作為第二道防線。
+    - 哨兵 `.env` 驗證「環境變數優先於 .env」這個機制本身，不依賴開發機的真實 .env，CI 上同樣有效。
+    """
+    import sys
+    from urllib.parse import urlparse
+
+    import psycopg
+    import src.db.connection as db_connection
+    from src.config import Settings, settings
+
+    secret_fields = [name for name in Settings.model_fields if name.endswith(("KEY", "TOKEN", "SECRET"))]
+    assert secret_fields
+
+    # 1. conftest 頂層防線（設定於 setattr 之後擷取）
+    conftest_settings = getattr(sys.modules.get("tests.conftest"), "CONFTEST_SETTINGS", None)
+    assert conftest_settings is not None
+    assert urlparse(conftest_settings["DATABASE_URL"]).hostname == "invalid.invalid"
+
+    # 2. 目前的全域 settings
+    assert urlparse(settings.DATABASE_URL).hostname == "invalid.invalid"
+    assert urlparse(settings.IDE_AGENT_BRIDGE_URL).hostname == "invalid.invalid"
+    assert settings.OLLAMA_ENABLED is False
+    for name in secret_fields:
+        assert getattr(settings, name) == "", name
+    assert settings.model_dump() == Settings(_env_file=None).model_dump()
+
+    # 3. 哨兵 .env：即使 .env 帶有正式連線設定，也不得進入測試
+    sentinel_env = tmp_path / ".env"
+    sentinel_env.write_text(
+        "\n".join(
+            [f"{name}=sentinel-{name.lower()}" for name in secret_fields]
+            + [
+                "DATABASE_URL=postgresql://u:p@sentinel-prod.example.com:5432/db",
+                "IDE_AGENT_BRIDGE_URL=http://127.0.0.1:8000/agent/diagnose",
+                "OLLAMA_ENABLED=true",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    from_sentinel = Settings(_env_file=sentinel_env)
+    for name in secret_fields:
+        assert getattr(from_sentinel, name) == "", name
+    assert urlparse(from_sentinel.DATABASE_URL).hostname == "invalid.invalid"
+    assert urlparse(from_sentinel.IDE_AGENT_BRIDGE_URL).hostname == "invalid.invalid"
+    assert from_sentinel.OLLAMA_ENABLED is False
+
+    # 4. 第二道防線：任何經由 get_db_pool 的連線都立即失敗
+    pool = await db_connection.get_db_pool()
+    with pytest.raises(psycopg.OperationalError):
+        async with pool.connection():
+            pass
