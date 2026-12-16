@@ -19,6 +19,8 @@
   - `apply_deterministic_constraints` 新增結構化 `constraint_warnings`（記錄 `budget`、`payment`、`hours`、`dietary` 違規明細）；`execute_state_4_synthesis` 改為要求 LLM 輸出 `{"stores": [{"index", "reason", "must_order"}], "tip"}` 精簡 JSON 並由 Python 確定性拼裝客觀欄位、單店差異標註與 `search_meta` 候選數透明說明（Gemini fallback 放寬 `max_tokens=1500`，Groq 維持 `800`，並新增 Case 52）。
 
 ### Fixed
+- **儀表板 JS 語法檢查測試在 Windows 繁中環境的編碼錯誤 (`tests/test_observability_sync.py`)**：
+  - `test_dashboard_html_encoding_and_js_syntax` 以 `subprocess.run(text=True)` 將儀表板 JS 傳給 `node` 時未指定編碼，在預設 cp950 的 Windows 環境無法編碼 emoji 而失敗（CI 映像無 node 故未觸發）；改為明確 `encoding="utf-8"`。
 - **測試期間全域 settings 真正鎖定為 `test` 環境 (`tests/conftest.py`, `tests/test_real_world_regressions.py`)**：
   - 根因：`src/config.py` 於 import 時建立單例 `settings` 並讀取本機 `.env`（`ENVIRONMENT=development` + Langfuse key），而先前的 autouse fixture 僅 `monkeypatch.setenv`，無法重建已存在的單例；實測測試期間 `settings.ENVIRONMENT == "development"`、`is_langfuse_enabled() is True`，經過全域 `telemetry` 的測試可能送資料至線上 Langfuse。前一筆「Langfuse 環境屬性顯式傳遞與測試隔離」中的測試隔離實際上並未生效。
   - 修正：conftest 於任何 `src` import 前設定 `ENVIRONMENT=test`（並在 `src.config` 已被提前 import 時立即失敗），fixture 另以 `monkeypatch.setattr(settings, "ENVIRONMENT", "test")` 補強。`docs/ARCHITECTURE.md` 所述 `ENVIRONMENT=test` 零網路保證自此才真正成立（Case 60）。

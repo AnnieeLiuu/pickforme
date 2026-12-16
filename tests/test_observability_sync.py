@@ -354,6 +354,8 @@ def test_dashboard_html_encoding_and_js_syntax(tmp_path: Path) -> None:
             input=js_code,
             capture_output=True,
             text=True,
+            # 明確指定 UTF-8：Windows 繁中環境預設 cp950 無法編碼儀表板中的 emoji（如 💬）
+            encoding="utf-8",
         )
         assert result.returncode == 0, f"JavaScript SyntaxError detected in dashboard: {result.stderr}"
 
