@@ -53,9 +53,48 @@ TDD 順序：先加測試 → 在未修正的 conftest 下跑，確認 **紅燈*
 - 修正後全域 `settings.ENVIRONMENT` 恆為 `test`：C1 中凡需要「Langfuse 啟用」情境的 telemetry 測試，一律以 `patch("src.services.telemetry.settings", custom_settings)` 注入（同 `tests/test_langfuse_telemetry.py:143` 的模式）。
 - 已確認：無 root conftest、`pyproject.toml` 無會 import `src` 的 plugin／entry point；pydantic-settings 環境變數優先於 `env_file`；`_get_client` 每次重查 `is_langfuse_enabled()`（`telemetry.py:59`），不會沿用先前快取的 client；唯一 subprocess 是 `node`（`test_observability_sync.py:348`），不受影響。
 
-### A.5 同類問題（記錄，不在本計畫範圍）
+### A.5 同類問題：本機 `.env` 外部設定漏進測試（2026-12-16 已調查，修正另立計畫）
 
-本機 `.env` 也提供 `GROQ_API_KEY`、`GEMINI_API_KEY`、`GOOGLE_PLACES_API_KEY`、`TELEGRAM_BOT_TOKEN` 與 Neon `DATABASE_URL`（`src/db/connection.py:29`）；`OLLAMA_ENABLED` 預設 True，`_is_ollama_online` 會 ping `localhost:11434`（`llm_client.py:44-49`）。任何未 mock 完整的測試在本機都可能打到真實 Groq／Gemini／Neon，而 CI 上行為不同。建議另立計畫（例如 conftest 把所有外部 key 清空、`OLLAMA_ENABLED=False`），先在盤點文件 §H 後續待辦登記。
+**調查方法**（不改程式）：以暫存 pytest plugin 在 Python 層攔截並**阻斷**所有對外連線（`socket.getaddrinfo`／`socket.connect`、`httpx.Client.send`／`AsyncClient.send`、`psycopg` 直連、`psycopg_pool.AsyncConnectionPool.open`／`.connection`），記錄測試名稱與呼叫堆疊後跑完整 pytest。放行 loopback（asyncio 在 Windows 的內部 socketpair）與 in-process ASGI（`testserver`）。因為連線被阻斷，本次調查本身不會寫入任何外部系統。
+
+**結果：共 5 個測試連到正式 Neon（`ep-odd-fog-…-pooler.c-3.ap-southeast-1.aws.neon.tech`）**
+
+| 測試 | 程式路徑 | 讀／寫 | 表 |
+|---|---|---|---|
+| `test_real_world_regressions.py::test_case11_search_noise_unblocking_and_phone_grounding_rescue` | `crawler.py:139` → `RestaurantRepository.save_restaurant_with_tabelog`（`restaurant.py:52`） | **寫**（`INSERT … ON CONFLICT DO UPDATE`） | `restaurants`、`tabelog_cache`；測試資料 `google_place_id="test_yamatoshi_place_id"` |
+| `test_real_world_regressions.py::test_case4_ladder_search_appends_target_area_for_chain_stores` | `cache.py:107` → `get_by_google_place_id` | 讀 | `restaurants`／`tabelog_cache` |
+| `test_prewarm_wide_area.py::test_prewarm_wide_area_fallback_on_new_command_or_query` | `handlers.py:479` 背景 task → `ColdStorageArchiver.auto_archive_by_watermark(delete_after_archive=True)` | 讀；**超過水位時寫與刪** | `agent_runs`（count）；若 `> COLD_ARCHIVE_MAX_HOT_RUNS=500`：匯出 Parquet 到本機 `data/cold_archive/`，然後 **`DELETE FROM agent_runs`**（`cold_storage.py:268`）。本機沒有 `K_SERVICE`，Cloud Run 安全鎖不會觸發 |
+| `test_real_world_regressions.py::test_regression_prewarm_cancellation_and_invalid_choice` | 同上 | 同上 | 同上 |
+| `test_devops.py::test_devops_subagent_run_diagnosis` | `devops.py:89,120` | 讀（輸入不含修復關鍵字，`UPDATE prewarm_jobs` 未觸發） | `restaurants`、`tabelog_cache`、`prewarm_jobs` |
+
+**有沒有可能已寫入正式資料：有。**
+- `test_case11` 每次在本機跑 pytest（**包括每次 `git push` 的 pre-push hook**）都會對正式 `restaurants`／`tabelog_cache` upsert 一筆假資料。
+- 兩個 prewarm 測試會在背景觸發歸檔：只要正式 `agent_runs` 超過 500 筆，就會把多出的舊 trace 匯出到本機並從正式 DB 刪除。本機現有一份歸檔 `data/cold_archive/year=2026/month=10/agent_runs_20261010_091008.parquet`（50 筆，created_at 2026-10-09～10-10），**無法從本機判斷**它來自測試還是手動 `/api/admin/archive`。
+- 要確認，需要對正式 DB 做唯讀查詢（例如 `SELECT … FROM restaurants WHERE google_place_id = 'test_yamatoshi_place_id'`；比對歸檔 run_id 是否仍在 `agent_runs`）。尚未執行，等使用者決定。
+
+**真實外部 API**（本機有 key 時）
+
+| 服務 | 測試 |
+|---|---|
+| Groq chat completions（6 次）、Gemini OpenAI 相容端點（2 次）、Google Geocoding（2 次）、Ollama `localhost:11434/api/tags`（2 次） | `test_bot.py::test_telegram_handler_prewarm_command` |
+| Gemini embedding（`gemini-embedding-001`） | `test_pipeline.py::test_fsm_run_pipeline_end_to_end`（`embedding.py:42`） |
+| Yahoo Japan 搜尋（爬蟲，不需 key） | `test_multi_turn.py::test_state_2_places_ladder_excludes_seen_and_expands_radius`、`test_cuisine_guide.py::test_specialty_guide_db_write_back_and_read_through` |
+| Telegram | 未偵測到（bot 皆已 mock） |
+
+（`test_bot.py::test_telegram_webhook_fastapi_endpoint` 打的是 `http://test/health`，屬 in-process ASGI，誤報。）
+
+**CI 與本機的差別**
+- **GitHub Actions**（`origin` 為 GitHub）`test` job 沒有注入 secrets → `DATABASE_URL` 取預設值 `postgresql://postgres:postgres@localhost:5432/pickforme_test`（`src/config.py:10`），連不上、錯誤被吞；API key 全空，Groq／Gemini 被跳過。**但** Yahoo 爬蟲與無 key 的 Google Geocoding 請求在 CI 上仍會真的發出去。`pages` job 刻意注入正式 `DATABASE_URL` 給 `run_eval.py`（僅讀）。
+- **GitLab CI**（AGENTS.md 提到；`.gitlab-ci.yml` 仍存在）：deploy job 使用 `$DATABASE_URL` 等專案變數。GitLab 專案變數預設會注入**所有** job（除非設為 protected／限定環境），因此 `pytest-job` 是否拿得到正式 DB 與 key **無法從 repo 判斷**，需到 GitLab 設定確認，或確認 GitLab 是否仍在使用。
+- 這些測試在本機與 CI 都會通過，因為連線錯誤都被程式吞掉——所以平常看不出來。
+
+**建議修法（另立計畫，暫稱 Q13）**
+1. `tests/conftest.py`（與 Part A 同一位置、同一時機）：在 import `src` 前，把所有外部設定蓋成安全值——`DATABASE_URL` 指向不可解析的主機（如 `postgresql://invalid.invalid:5432/test`）、所有 API key 與 token 清空、`OLLAMA_ENABLED=false`、`GCS_BUCKET_NAME` 清空。這一步就能立刻擋住正式 DB 寫入。
+2. 把本次的攔截 plugin 依 Scratch SOP 升級為 `tests/` 內的 autouse 網路守門：有測試嘗試對外連線就直接失敗，並列出呼叫堆疊（loopback 與 ASGI 放行）。
+3. 逐一修正上表約 10 個測試，補齊 mock（repository、embedding、Yahoo、Places、LLM）。
+4. 依 AGENTS.md 補回歸測試：斷言測試期間 `settings.DATABASE_URL` 不指向正式主機、守門機制確實攔截。
+
+**時機建議**：**在 Q8 之前做**，至少第 1 步。理由：本機每次 `git push` 都會跑 pre-push 的 pytest，等於每次 push 都可能寫入正式 DB；C1–C4 會新增大量測試，應該在有守門的環境下寫。第 2、3 步可以緊接著做，最遲在 C1 之前完成。
 
 ---
 

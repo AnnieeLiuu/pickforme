@@ -27,6 +27,15 @@
 
 ---
 
+## 0.1 設計原則：設定一律依賴注入（2026-12-16 定案）
+
+**harness 不在 import 時讀環境變數、不建立全域 settings。** 設定由使用的應用程式建立並傳入（依賴注入），例如 `Gateway(config=GatewayConfig(...))`、`LangfuseTracer(config=...)`。PickForMe 的 adapter 讀自己的 `src.config.settings` 再傳進 harness；測試直接傳假設定，不需要碰環境變數。
+
+- **理由**：Q11 的根因正是 `src/config.py:57` 在 import 時建立 `settings` 單例，使 `tests/conftest.py` 的 `setenv` 無效（見 `2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md` Part A）。共用函式庫若沿用這種寫法，每個使用它的專案（PickForMe、BehindTheAnswer）都會踩到同樣的問題。
+- **與「每次呼叫重讀設定」的關係**：既有測試依賴「每次呼叫才讀設定」（A.4、`test_case_35_env_driven_model_hot_swap`）。兩者不衝突：harness 接受 config **物件或回傳 config 的 callable**；PickForMe adapter 傳入 `lambda: GatewayConfig.from_settings(settings)` 即可保留 lazy 行為，harness 本身仍不碰環境變數。
+- **範圍**：PickForMe 內部的 `settings` 本次不改。
+- 適用於 §A.3 `Gateway`、§E.3 `LangfuseTracer`／`StepRecorder`，以及之後所有 harness 元件。
+
 ## A. Model Gateway（`src/agent/llm_client.py`）
 
 ### A.1 現況
@@ -90,6 +99,8 @@
 - 中文 log 訊息。
 
 ### A.3 抽出後的最小公開介面
+
+> 依 §0.1：設定以依賴注入傳入，harness 不讀環境變數。
 
 ```python
 # harness/gateway.py
@@ -439,6 +450,8 @@ Schema：`src/db/schema.sql:56-79`（`agent_runs.chat_id BIGINT` = Telegram chat
 
 ### E.3 最小公開介面
 
+> 依 §0.1：`LangfuseTracer` 的 key／host／environment 由應用程式傳入，harness 不讀環境變數。
+
 ```python
 # harness/tracing.py
 class Span(Protocol):
@@ -582,7 +595,7 @@ class StepRecorder:
 
 1. **兩條 tracing 管線的關聯**：Langfuse（`telemetry`）與 Neon `agent_runs`／`agent_steps`（`AgentTraceLogger`）目前互不相通。harness 的 `Tracer`／`StepRecorder` 設計要說明兩者關係，至少能用同一個 run/trace id 對應起來（例如把 `run_id` 寫入 Langfuse trace metadata，或反過來把 trace id 存進 `agent_runs`）。
 2. **成本記錄**：目前完全沒有，只有 token 數。與 Q7 一起處理。
-3. **測試環境外部設定外洩**：本機 `.env` 的 Groq／Gemini／Google Places／Telegram key、Neon `DATABASE_URL` 與 Ollama ping 同樣會進入測試（詳見 `2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md` A.5）。另立計畫。
+3. **測試環境外部設定外洩**：已調查（2026-12-16），確認本機測試會連到**正式 Neon 資料庫並寫入**，也會呼叫真實外部 API。詳見 `2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md` A.5。待使用者決定修正計畫與時機（建議在 Q8 之前、最遲在 C1 之前）。
 
 ---
 
