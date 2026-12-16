@@ -1,7 +1,7 @@
 # Test Isolation Fix, Langfuse Pin & Harness Characterization Tests Plan
 
 - **Date**: 2026-12-16
-- **Status**: Reviewed (ready with fixes, all applied) — awaiting user confirmation to implement
+- **Status**: In progress — Part A (Q11) done (commit 1); Part B, C1–C4 pending
 - **Parent**: [`2026-12-16-harness-extraction-inventory.md`](2026-12-16-harness-extraction-inventory.md)（§H 決策 Q11、Q8、Q5；§F 第 0 步）
 - **Constraints**: 不改變 PickForMe 對使用者的行為；`src/` 不動（Part A 只改 `tests/conftest.py`；Part B 只改依賴宣告；Part C 只新增測試）；所有測試 0ms 離線、Mock-backed。
 

@@ -19,6 +19,9 @@
   - `apply_deterministic_constraints` 新增結構化 `constraint_warnings`（記錄 `budget`、`payment`、`hours`、`dietary` 違規明細）；`execute_state_4_synthesis` 改為要求 LLM 輸出 `{"stores": [{"index", "reason", "must_order"}], "tip"}` 精簡 JSON 並由 Python 確定性拼裝客觀欄位、單店差異標註與 `search_meta` 候選數透明說明（Gemini fallback 放寬 `max_tokens=1500`，Groq 維持 `800`，並新增 Case 52）。
 
 ### Fixed
+- **測試期間全域 settings 真正鎖定為 `test` 環境 (`tests/conftest.py`, `tests/test_real_world_regressions.py`)**：
+  - 根因：`src/config.py` 於 import 時建立單例 `settings` 並讀取本機 `.env`（`ENVIRONMENT=development` + Langfuse key），而先前的 autouse fixture 僅 `monkeypatch.setenv`，無法重建已存在的單例；實測測試期間 `settings.ENVIRONMENT == "development"`、`is_langfuse_enabled() is True`，經過全域 `telemetry` 的測試可能送資料至線上 Langfuse。前一筆「Langfuse 環境屬性顯式傳遞與測試隔離」中的測試隔離實際上並未生效。
+  - 修正：conftest 於任何 `src` import 前設定 `ENVIRONMENT=test`（並在 `src.config` 已被提前 import 時立即失敗），fixture 另以 `monkeypatch.setattr(settings, "ENVIRONMENT", "test")` 補強。`docs/ARCHITECTURE.md` 所述 `ENVIRONMENT=test` 零網路保證自此才真正成立（Case 60）。
 - **任務級 Gemini 路由與 Stage 2/3 檢索防呆加固 (`src/agent/llm_client.py`, `src/agent/stages/intent.py`, `src/services/cuisine_guide.py`, `src/services/category_guard.py`, `src/agent/stages/places_search.py`, `src/services/tabelog_scraper.py`, `src/agent/pipeline.py`, `tests/test_real_world_regressions.py`)**：
   - 依生產追蹤 `cf31b483`（「日本橋人形町 烏龍麵」因 `qwen/qwen3.8-27b` 誤譯為 `"烏龍ラーメン"` 導致漏掉 `谷や` 且混入寫真館 `モリヤスタジオ` 與子頁籤標題 `メニュー写真`）修復：新增任務級 `preferred_provider="gemini"` 路由（僅 Stage 1 意圖解析與 Cuisine Guide Cache Miss 優先使用 Gemini，其餘高 Token 場景維持 Groq）及 HTTP `503` 退避重試；`category_guard.py` 強化非餐飲業態硬封殺且不進入保底；Stage 2 新增 `800m` 原語意 `raw_cuisine` 補救與收緊低分種子保送門檻；`tabelog_scraper.py` 剝離子頁籤冒號前綴並以 `総合得点` 補齊單店結果（Case 59）。
 - **Langfuse 環境屬性顯式傳遞與測試隔離 (`src/services/telemetry.py`, `tests/conftest.py`, `tests/test_langfuse_telemetry.py`)**：

@@ -4401,3 +4401,41 @@ async def test_case_59_non_food_veto_subpage_prefix_and_raw_cuisine_rescue():
     assert "モリヤスタジオ" not in cand_names
     assert "谷や" in cand_names
     assert "五代目 花山うどん 日本橋店" in cand_names
+
+
+# ==============================================================================
+# Case 60: 測試期間全域 settings 未切換至 test，Langfuse 實際處於啟用狀態
+# ==============================================================================
+def test_case_60_global_settings_forced_to_test_environment_blocks_langfuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Case 60: 全域 settings 必須在 import 當下即為 test，且即使存在 Langfuse key 也不得建立 client
+
+    [根本原因]
+    - `src/config.py` 於 import 時建立單例 `settings = Settings()`，並讀取本機 `.env`
+      （`ENVIRONMENT=development` + Langfuse key）。
+    - 舊版 `tests/conftest.py` 僅在 autouse fixture 中 `monkeypatch.setenv("ENVIRONMENT", "test")`，
+      此時單例早已建立、不會重建 → 實測測試期間 `settings.ENVIRONMENT == "development"`、
+      `is_langfuse_enabled() is True`，經過全域 `telemetry` 的測試可能送資料至線上 Langfuse。
+
+    [防禦邏輯]
+    - conftest 模組頂層於任何 `src` import 前設定 `ENVIRONMENT=test`，並記錄單例建構當下的值
+      `IMPORT_TIME_ENVIRONMENT`（斷言它，才能抓到「只剩 fixture setattr、頂層防線被刪除」的回歸）。
+    - autouse fixture 另以 `monkeypatch.setattr(settings, "ENVIRONMENT", "test")` 補強。
+    """
+    import sys
+
+    from src.config import settings
+    from src.services.telemetry import TelemetryManager
+
+    conftest_module = sys.modules.get("tests.conftest")
+    assert getattr(conftest_module, "IMPORT_TIME_ENVIRONMENT", None) == "test"
+    assert settings.ENVIRONMENT == "test"
+
+    # 模擬本機 .env 具備 Langfuse key 的情境
+    monkeypatch.setattr(settings, "LANGFUSE_PUBLIC_KEY", "pk-lf-fake")
+    monkeypatch.setattr(settings, "LANGFUSE_SECRET_KEY", "sk-lf-fake")
+    assert settings.is_langfuse_enabled() is False
+
+    with patch("langfuse.Langfuse") as mock_langfuse_cls:
+        manager = TelemetryManager()
+        assert manager._get_client() is None
+        mock_langfuse_cls.assert_not_called()
