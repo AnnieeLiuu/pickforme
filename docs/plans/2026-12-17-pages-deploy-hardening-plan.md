@@ -1,7 +1,7 @@
 # GitHub Pages Deploy Hardening Plan（Pages 部署穩定化）
 
 - **Date**: 2026-12-17
-- **Status**: Reviewed (ready with fixes, all applied — see §8) — implementing
+- **Status**: Completed（2026-12-17，commit `47a21a7`）— 持續觀察後續 push，見 §6.1
 - **Scope**: 只改 `.github/workflows/ci.yml` 的 Pages 部分與 workflow 層級的 `concurrency`；不改 `src/`、測試或 `test` job。PR eval gate（另一份計畫）之後也會改這個檔案，本計畫只處理部署穩定性。
 
 ---
@@ -68,6 +68,13 @@ Error: No artifacts named "github-pages" were found for this workflow run.
 - 重跑驗證：在 24 小時內對成功的 `pages-deploy` 按「Re-run job」，確認該 run 仍只有一份 artifact。
 - 觀察接下來幾次 push 的結果並記錄於本計畫。
 - **回滾**：`git revert` 該 commit；手動 `workflow_dispatch` 作為臨時補救（現況已可用）。
+
+### 6.1 驗收結果（2026-12-17）
+
+- Run 50066293213（commit `47a21a7`）：`test`、`pages-build`、`pages-deploy` 全綠；線上網站已更新。
+- 上傳完成 13:41:39.07 → 部署查詢 13:41:46.40，間隔約 **7.3 秒**（拆分前同一 job 內約 0.65 秒）；第一次查詢即 `Found 1 artifact(s)`，未觸發重試。
+- 對 `pages-deploy` 單獨按 re-run：attempt 2 成功，該 run 仍只有 **1 份** artifact。
+- 後續 push 若再出現 artifact 相關失敗，記錄於此（是否觸發重試、重試是否成功）。
 
 ## 7. 文件同步
 
