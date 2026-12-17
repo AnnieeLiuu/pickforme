@@ -23,6 +23,7 @@
   - `apply_deterministic_constraints` 新增結構化 `constraint_warnings`（記錄 `budget`、`payment`、`hours`、`dietary` 違規明細）；`execute_state_4_synthesis` 改為要求 LLM 輸出 `{"stores": [{"index", "reason", "must_order"}], "tip"}` 精簡 JSON 並由 Python 確定性拼裝客觀欄位、單店差異標註與 `search_meta` 候選數透明說明（Gemini fallback 放寬 `max_tokens=1500`，Groq 維持 `800`，並新增 Case 52）。
 
 ### Fixed
+- **GitHub Pages 部署間歇性失敗 (`.github/workflows/ci.yml`)**：最近 5 次 push 有 3 次在 `deploy-pages` 失敗（`No artifacts named "github-pages" were found`），為 GitHub 端上傳後 artifact 清單延遲的已知問題（actions/deploy-pages#451、#458）。Pages 拆成 `pages-build`／`pages-deploy` 兩個 job（官方 `pages/jekyll.yml` 結構），部署失敗時等待 60 秒後重試一次；`concurrency` 移到 `pages-deploy`，避免 PR 的 run 取代排隊中的 main 部署；Pages action 升級至 `configure-pages@v6`、`upload-pages-artifact@v5`、`deploy-pages@v5`（Node 24 維護性升級，非修正本身）。拆開後部署失敗可只重跑 `pages-deploy`（artifact 保留 1 天內），不會再上傳第二份 artifact。
 - **儀表板不再宣稱未經驗證的即時狀態 (`src/eval/templates/river_dashboard.html`, `tests/test_observability_sync.py`, `public/index.html`)**：
   - 寫死的「系統整體運行健康 (All Services Operational · GitHub Actions CI 100% Passed)」改為 GitHub Actions 即時 status badge（`ci.yml/badge.svg?branch=main`，連到 Actions 頁面），CI 失敗時會如實顯示。頂部 3 張監控卡（Groq OTPM、Places 命中率、Neon 容量與快取率）的數字原為寫死的示意值，保留版面並改以「示意數據」標示；改用真實資料另立計畫。另加入空 favicon 消除瀏覽器預設請求的 404。新增回歸測試（以 gate 未通過的評測結果渲染，確認無寫死的通過宣稱）。Playwright 實機驗收：0 console errors、badge 載入成功、模式切換與 trace 點選正常。
 - **測試網路守門與補齊 mock (`tests/network_guard.py`, `tests/conftest.py`, `tests/test_real_world_regressions.py` 等)**：

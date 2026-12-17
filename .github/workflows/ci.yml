@@ -12,10 +12,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
-
 env:
   PYTHONPATH: "."
 
@@ -52,14 +48,14 @@ jobs:
         run: |
           pytest tests/ -v
 
-  pages:
-    name: Build & Deploy Observability Pages
+  # Pages 拆成 build／deploy 兩個 job（官方 starter workflow pages/jekyll.yml 的結構），
+  # 部署失敗時可只重跑 pages-deploy，不會在同一個 run 上傳第二份 github-pages artifact。
+  # 見 docs/plans/2026-12-17-pages-deploy-hardening-plan.md
+  pages-build:
+    name: Build Observability Pages
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -83,13 +79,37 @@ jobs:
           python scripts/run_eval.py --output-html public/index.html
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: 'public'
 
+  pages-deploy:
+    name: Deploy Observability Pages
+    needs: pages-build
+    runs-on: ubuntu-latest
+    # 只對部署排隊（不影響 PR 的 test job），避免 PR 的 run 取代排隊中的 main 部署
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      # 上傳剛完成時 artifact 清單可能延遲（actions/deploy-pages#451、#458）；
+      # 立即重試會讀到同一份過期清單，所以先等待再重試一次。仍失敗則 job 失敗。
+      - name: Wait for artifact listing before retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - name: Retry deploy to GitHub Pages
+        id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
