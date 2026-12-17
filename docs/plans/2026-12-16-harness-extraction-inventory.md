@@ -605,7 +605,7 @@ class StepRecorder:
 
 **下一步順序**
 1. ~~Q13 第 2、3 步~~：已完成（2026-12-17），見 Q13 計畫 §3.1、§4。
-2. 儀表板短期修正（獨立 commit）：CI 那行改為 GitHub Actions status badge（`ci.yml/badge.svg`，連到 Actions 頁面）；頂部 3 張監控卡保留版面、明確標成「示意數據」，不再宣稱是即時數字。依 AGENTS.md 重新產生 `public/index.html` 並以 Playwright 驗收。
+2. ~~儀表板短期修正~~：已完成（2026-12-17）。原規劃：CI 那行改為 GitHub Actions status badge（`ci.yml/badge.svg`，連到 Actions 頁面）；頂部 3 張監控卡保留版面、明確標成「示意數據」，不再宣稱是即時數字。依 AGENTS.md 重新產生 `public/index.html` 並以 Playwright 驗收。
 3. 兩份計畫（依 AGENTS.md 交 subagent 審查）：
    - **儀表板真實資料**：命中率（`agent_steps`）、token（`agent_runs.total_tokens`）、DB 容量（`pg_database_size`）、快取新鮮度（`tabelog_cache.updated_at`）改為真實資料；沒有資料來源的（今日呼叫次數、Groq 即時 OTPM）拿掉；PR 上不連 DB，顯示「無資料」。
    - **PR eval gate**：讓 PR／非 main 分支也跑 4-Tier 門檻，且不可連外部服務或正式 DB（Q13 守門要涵蓋）。須納入：pre-push hook 的 eval 目前唯讀連正式 Neon（`scripts/run_eval.py:78`），正式 DB 連不上就無法 push；hook 與 PR gate 都改用固定測試資料。

@@ -23,6 +23,8 @@
   - `apply_deterministic_constraints` 新增結構化 `constraint_warnings`（記錄 `budget`、`payment`、`hours`、`dietary` 違規明細）；`execute_state_4_synthesis` 改為要求 LLM 輸出 `{"stores": [{"index", "reason", "must_order"}], "tip"}` 精簡 JSON 並由 Python 確定性拼裝客觀欄位、單店差異標註與 `search_meta` 候選數透明說明（Gemini fallback 放寬 `max_tokens=1500`，Groq 維持 `800`，並新增 Case 52）。
 
 ### Fixed
+- **儀表板不再宣稱未經驗證的即時狀態 (`src/eval/templates/river_dashboard.html`, `tests/test_observability_sync.py`, `public/index.html`)**：
+  - 寫死的「系統整體運行健康 (All Services Operational · GitHub Actions CI 100% Passed)」改為 GitHub Actions 即時 status badge（`ci.yml/badge.svg?branch=main`，連到 Actions 頁面），CI 失敗時會如實顯示。頂部 3 張監控卡（Groq OTPM、Places 命中率、Neon 容量與快取率）的數字原為寫死的示意值，保留版面並改以「示意數據」標示；改用真實資料另立計畫。另加入空 favicon 消除瀏覽器預設請求的 404。新增回歸測試（以 gate 未通過的評測結果渲染，確認無寫死的通過宣稱）。Playwright 實機驗收：0 console errors、badge 載入成功、模式切換與 trace 點選正常。
 - **測試網路守門與補齊 mock (`tests/network_guard.py`, `tests/conftest.py`, `tests/test_real_world_regressions.py` 等)**：
   - 將 Q13 調查探針升級為 autouse 網路守門：在 httpx（真實網路 transport）、socket、psycopg／psycopg_pool 與全域 `db_pool` 各層阻斷並記錄對外連線，有任何違規即於 teardown 讓測試失敗（受測程式常以 `except Exception` 吞掉連線錯誤，過去因此未被察覺）；只放行 in-process ASGI 與 asyncio 內部 socketpair。新增 Case 62。
   - 守門攔下的 7 個測試改以 `monkeypatch` 明確 mock 外部依賴（Neon repository、Yahoo 爬蟲、官方攻略抓取、devops DB、背景冷歸檔），斷言不變。調查用的 `scratch/netguard_probe.py` 已依 Scratch SOP 升級後刪除。

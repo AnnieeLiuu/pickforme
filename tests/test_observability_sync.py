@@ -393,3 +393,41 @@ async def test_state_3_trace_includes_category_observability_fields() -> None:
     assert aligned["types"] == ["cafe", "coffee_shop"]
     assert aligned["tabelog_genre"] == "喫茶店"
     assert "category_mismatch" in aligned
+
+
+def test_dashboard_makes_no_unverified_live_status_claims(tmp_path: Path) -> None:
+    """儀表板不得宣稱未經驗證的即時狀態（2026-12-17 回歸）
+
+    [根本原因]
+    - 模板寫死「系統整體運行健康 (All Services Operational · GitHub Actions CI 100% Passed)」，
+      CI 失敗時仍顯示 100%；頂部 3 張監控卡（Groq 380/1000 tokens、800m 命中率 82.5%、Neon 14.8 MB 等）
+      也是寫死的數字，卻以即時監控的口吻呈現。與先前文件宣稱不存在的「GitLab Secret Detection」同屬
+      「畫面宣稱了不是事實的東西」。
+
+    [防禦邏輯]
+    - CI 狀態改用 GitHub 即時產生的 status badge；3 張卡保留版面並以「示意數據」標示，直到接上真實資料。
+    - 以 gate 未通過的評測結果渲染，確認畫面不會出現任何寫死的 CI 通過宣稱。
+    """
+    failing_summary = EvalSummary(
+        total_cases=0,
+        tier1_intent_accuracy=0.0,
+        tier2_entity_f1=0.0,
+        tier3_guardrail_compliance=0.0,
+        tier4_e2e_success_rate=0.0,
+        latency_avg_ms=0.0,
+        latency_p50_ms=0.0,
+        latency_p90_ms=0.0,
+        all_passed_gate=False,
+        case_results=[],
+    )
+    content = generate_html_dashboard(failing_summary, tmp_path / "index.html").read_text(encoding="utf-8")
+
+    assert "100% Passed" not in content
+    assert "All Services Operational" not in content
+    assert 'id="ci-status-badge"' in content
+    assert "/actions/workflows/ci.yml/badge.svg" in content
+
+    # 頂部 3 張監控卡各自標示為示意數據，舊的「狀態良好」標籤不得出現
+    assert content.count('class="demo-data-pill"') == 3
+    for stale_claim in ("安全水位 (38%)", "首輪高命中", "冷熱分層良好"):
+        assert stale_claim not in content

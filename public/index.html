@@ -2,6 +2,7 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PickForMe 4-Tier LLMOps 評測與全景河流圖中控台</title>
 <style>
@@ -358,20 +359,21 @@ html, body, #frame-content, #frame-header, .header, header {
         穿透 5 大架構分層 · <strong>即時全量對話穿透盤點</strong> · <strong>走過節點動態流光</strong> · <strong>未走過節點查閱略過決策</strong> · <strong>Groq OTPM 1000 專屬額度監控</strong> · <strong>⚡ 0ms QuickPassGate 快篩</strong> · <strong>🛡️ Pydantic Self-Correction</strong> · <strong>🧠 Two-Tier Memory</strong> · <strong>🎯 Deterministic Constraint Sensor</strong>
       </p>
     </div>
-    <div style="font-size: 11px; color: #059669; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 4px 10px; border-radius: 20px; font-weight: bold; display: flex; align-items: center; gap: 6px;">
-      <span style="width: 7px; height: 7px; background: #10b981; border-radius: 50%; display: inline-block;"></span>
-      系統整體運行健康 (All Services Operational · GitHub Actions CI 100% Passed)
-    </div>
+    <!-- CI 狀態：由 GitHub 即時產生的 status badge（CI 失敗時會顯示 failing），不寫死結果 -->
+    <a id="ci-status-badge" href="https://github.com/AnnieeLiuu/pickforme/actions/workflows/ci.yml" target="_blank" rel="noopener" title="GitHub Actions CI 即時狀態（main 分支）" style="display: flex; align-items: center;">
+      <img src="https://github.com/AnnieeLiuu/pickforme/actions/workflows/ci.yml/badge.svg?branch=main" alt="GitHub Actions CI status (main)" style="height: 20px;">
+    </a>
   </div>
 
-  <!-- 1. 頂部 3 大核心維運監控卡片 (滿版橫幅，清爽白底) -->
+  <!-- 1. 頂部 3 大核心維運監控卡片 (滿版橫幅，清爽白底)
+       目前為示意數據（未接真實資料），每張卡以「示意數據」標示；改用真實資料見 docs/plans 儀表板真實資料計畫 -->
   <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px;">
 
     <!-- 監控卡 1: Groq OTPM 1000 額度防線 -->
     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
         <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">⚡ Groq 每分鐘 Token 上限 (OTPM 1000)</div>
-        <span style="font-size: 10px; background: #ecfdf5; color: #059669; padding: 2px 8px; border-radius: 12px; font-weight: 700; border: 1px solid #a7f3d0;">安全水位 (38%)</span>
+        <span class="demo-data-pill" title="示意數據：此卡片數字為版面示意，尚未接上真實資料，非即時監控" style="font-size: 10px; background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 12px; font-weight: 700; border: 1px dashed #cbd5e1; white-space: nowrap; flex-shrink: 0;">示意數據</span>
       </div>
       <div style="display: flex; align-items: baseline; gap: 8px;">
         <div style="font-size: 26px; font-weight: 800; color: #0f172a;">380</div>
@@ -390,7 +392,7 @@ html, body, #frame-content, #frame-header, .header, header {
     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
         <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">🗺️ Places API 費用與階梯擴圈防線</div>
-        <span style="font-size: 10px; background: #eff6ff; color: #2563eb; padding: 2px 8px; border-radius: 12px; font-weight: 700; border: 1px solid #bfdbfe;">首輪高命中</span>
+        <span class="demo-data-pill" title="示意數據：此卡片數字為版面示意，尚未接上真實資料，非即時監控" style="font-size: 10px; background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 12px; font-weight: 700; border: 1px dashed #cbd5e1; white-space: nowrap; flex-shrink: 0;">示意數據</span>
       </div>
       <div style="display: flex; align-items: baseline; gap: 8px;">
         <div style="font-size: 26px; font-weight: 800; color: #0f172a;">82.5%</div>
@@ -409,7 +411,7 @@ html, body, #frame-content, #frame-header, .header, header {
     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
         <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">🗄️ Neon DB 1GB 防線 ＆ 快取命中率</div>
-        <span style="font-size: 10px; background: #faf5ff; color: #7c3aed; padding: 2px 8px; border-radius: 12px; font-weight: 700; border: 1px solid #ddd6fe;">冷熱分層良好</span>
+        <span class="demo-data-pill" title="示意數據：此卡片數字為版面示意，尚未接上真實資料，非即時監控" style="font-size: 10px; background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 12px; font-weight: 700; border: 1px dashed #cbd5e1; white-space: nowrap; flex-shrink: 0;">示意數據</span>
       </div>
       <div style="display: flex; align-items: baseline; gap: 6px; flex-wrap: nowrap;">
         <div style="font-size: 26px; font-weight: 800; color: #0f172a; white-space: nowrap;">14.8 MB</div>
@@ -2731,7 +2733,7 @@ window.onresize = () => {
     "tier2_f1": 1.0,
     "tier3_compliance": 1.0,
     "tier4_success": 1.0,
-    "latency_avg_ms": 5.0
+    "latency_avg_ms": 5.5
   },
   "harness_badges": [
     {
@@ -2776,7 +2778,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 22,
+      "latency_ms": 24,
       "details": {
         "tier1": {
           "expected": {
@@ -2902,7 +2904,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 4,
+      "latency_ms": 3,
       "details": {
         "tier1": {
           "expected": {
@@ -2965,7 +2967,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 5,
+      "latency_ms": 7,
       "details": {
         "tier1": {
           "expected": {
@@ -3091,7 +3093,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 2,
+      "latency_ms": 3,
       "details": {
         "tier1": {
           "expected": {
@@ -3139,7 +3141,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 2,
+      "latency_ms": 0,
       "details": {
         "tier1": {
           "expected": {
@@ -3187,7 +3189,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 5,
+      "latency_ms": 7,
       "details": {
         "tier1": {
           "expected": {
@@ -3302,7 +3304,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 4,
+      "latency_ms": 2,
       "details": {
         "tier1": {
           "expected": {
@@ -3365,7 +3367,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 4,
+      "latency_ms": 8,
       "details": {
         "tier1": {
           "expected": {
@@ -3428,7 +3430,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 4,
+      "latency_ms": 7,
       "details": {
         "tier1": {
           "expected": {
@@ -3491,7 +3493,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 5,
+      "latency_ms": 0,
       "details": {
         "tier1": {
           "expected": {
@@ -3554,7 +3556,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 5,
+      "latency_ms": 8,
       "details": {
         "tier1": {
           "expected": {
@@ -3609,7 +3611,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 5,
+      "latency_ms": 7,
       "details": {
         "tier1": {
           "expected": {
@@ -3672,7 +3674,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 6,
+      "latency_ms": 0,
       "details": {
         "tier1": {
           "expected": {
@@ -3735,7 +3737,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 1,
+      "latency_ms": 7,
       "details": {
         "tier1": {
           "expected": {
@@ -3783,7 +3785,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 4,
+      "latency_ms": 7,
       "details": {
         "tier1": {
           "expected": {
@@ -3846,7 +3848,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 5,
+      "latency_ms": 1,
       "details": {
         "tier1": {
           "expected": {
@@ -3909,7 +3911,7 @@ window.onresize = () => {
       "tier2_pass": true,
       "tier3_pass": true,
       "tier4_pass": true,
-      "latency_ms": 4,
+      "latency_ms": 6,
       "details": {
         "tier1": {
           "expected": {
