@@ -343,7 +343,7 @@ flowchart TD
 - **線上可觀測性與即時監控 (Production Observability & Tracing)**：
   - **Langfuse Cloud 整合 (`src/services/telemetry.py`)**：將每次 Telegram 對話請求包裝為以動詞優先（`handle-user-request`）的頂層 Trace，各階段以標準 Span（`classify-intent`, `search-places`, `enrich-restaurants`, `synthesize-recommendations`, `handle-chitchat`, `explore-culture`）細緻化記錄，底層 LLM 呼叫記錄為 Generation，精準掌握模型降級、Token 消耗、延遲分佈與壞案例標註。
   - **Fail-Open 優雅降級與 0ms 離線 Mock 保證**：未填寫 API Key 或處於 `ENVIRONMENT=test` 時，自動啟用無侵入 NoOp 物件，確保單元測試 0 外部請求、0 延遲與 100% 業務隔離。
-  - **測試設定隔離約定 (`tests/conftest.py`)**：`src/config.py` 的 `settings` 單例於 import 時讀取 `.env`，因此 conftest 必須在任何 `src` import 前覆寫設定：測試期間 `settings` 等同「無 `.env` 的 CI」（`Settings(_env_file=None)`），`DATABASE_URL`／`IDE_AGENT_BRIDGE_URL` 指向無法解析的 `invalid.invalid`，`OLLAMA_ENABLED=false`，所有 KEY／TOKEN／SECRET 欄位為空；全域 `db_pool` 以會立即失敗的 stub 取代、冷歸檔不上傳 GCS。測試若需要特定設定，一律以 `monkeypatch`／`patch.object(settings, ...)` 顯式設定（Case 60、Case 61）。
+  - **測試設定隔離約定 (`tests/conftest.py`)**：`src/config.py` 的 `settings` 單例於 import 時讀取 `.env`，因此 conftest 必須在任何 `src` import 前覆寫設定：測試期間 `settings` 等同「無 `.env` 的 CI」（`Settings(_env_file=None)`），`DATABASE_URL`／`IDE_AGENT_BRIDGE_URL` 指向無法解析的 `invalid.invalid`，`OLLAMA_ENABLED=false`，所有 KEY／TOKEN／SECRET 欄位為空；冷歸檔不上傳 GCS。另由 autouse 網路守門（`tests/network_guard.py`）在 httpx、socket、psycopg／psycopg_pool 與全域 `db_pool` 各層阻斷並記錄所有對外連線，有任何違規即讓測試失敗——即使受測程式吞掉例外；只放行 in-process ASGI 與 asyncio 內部 socketpair。測試若需要特定設定或外部依賴，一律以 `monkeypatch`／`patch.object(...)` 顯式設定或 mock（Case 60、61、62）。
 - **快取維護與雙層對話記憶 (Cache TTL & Two-Tier Session Memory)**：
   - **7 天 Tabelog 快取 TTL**：Neon DB 快取超過 7 天自動觸發背景爬蟲刷新，平衡評分即時性與抓取頻率。
   - **3 輪對話歷史記憶**：`chat_sessions` 自動保存最近 3 輪對話內容，支援自然語言追問（如「第 2 家有開嗎？」）。

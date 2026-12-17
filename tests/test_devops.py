@@ -1,11 +1,16 @@
 from unittest.mock import AsyncMock, MagicMock
 
+import psycopg
 import pytest
 from src.agent.devops import DevOpsSubagent
 
 
 @pytest.mark.asyncio
-async def test_devops_subagent_run_diagnosis():
+async def test_devops_subagent_run_diagnosis(monkeypatch: pytest.MonkeyPatch):
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.agent.devops.get_db_pool", AsyncMock(side_effect=psycopg.OperationalError("database unavailable in tests"))
+    )
     # Mock AgentEngine
     mock_agent_engine = MagicMock()
     mock_agent_engine.call_llm_with_failover = AsyncMock(

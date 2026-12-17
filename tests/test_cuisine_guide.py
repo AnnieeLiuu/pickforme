@@ -223,8 +223,13 @@ async def test_multi_category_kanazawa_drink_and_souvenir_curated():
 
 
 @pytest.mark.asyncio
-async def test_specialty_guide_db_write_back_and_read_through():
+async def test_specialty_guide_db_write_back_and_read_through(monkeypatch: pytest.MonkeyPatch):
     """驗證 Tier 2 Yahoo Grounding 查證成功後自動寫回 Neon DB，下次查詢直接 Read-Through 0ms 命中"""
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.services.cuisine_guide.LocalSpecialtyGuideService._fetch_official_authority_guide",
+        AsyncMock(return_value=None),
+    )
     mock_repo = MagicMock()
     mock_repo.get_guide = AsyncMock(return_value=None)
     mock_repo.upsert_guide = AsyncMock(return_value=True)

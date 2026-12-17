@@ -255,8 +255,12 @@ async def test_prewarm_wide_area_cancel():
 
 
 @pytest.mark.asyncio
-async def test_prewarm_wide_area_fallback_on_new_command_or_query():
+async def test_prewarm_wide_area_fallback_on_new_command_or_query(monkeypatch: pytest.MonkeyPatch):
     """Test 5: Following prompt, user inputs a new command or normal query -> clears state and proceeds."""
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.bot.handlers.TelegramBotHandler._background_check_and_archive", AsyncMock(return_value=None)
+    )
     mock_bot = AsyncMock()
     mock_prewarm = AsyncMock()
     session_repo = InMemorySessionRepo()

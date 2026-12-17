@@ -138,11 +138,18 @@ def test_case3_inverse_greeting_fallback_safeguards_unlisted_cuisines():
 # ==============================================================================
 # Case 4: 跨區連鎖店商圈搜尋錨定 (Mawashizushi KATSU 横浜)
 # ==============================================================================
-def test_case4_ladder_search_appends_target_area_for_chain_stores():
+def test_case4_ladder_search_appends_target_area_for_chain_stores(monkeypatch: pytest.MonkeyPatch):
     """Case 4: 驗證跨地區連鎖店 (如 Mawashizushi KATSU) 在搜尋 Tabelog 時，
 
     系統能自動結合目標區域 (如 横浜)，避免搜尋結果全被東京分店霸榜。
     """
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.db.repositories.restaurant.RestaurantRepository.get_by_google_place_id", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        "src.db.repositories.restaurant.RestaurantRepository.save_restaurant_with_tabelog", AsyncMock(return_value=None)
+    )
     fsm = FoodRecommendationFSM(
         places_client=MagicMock(),
         tabelog_scraper=MagicMock(),
@@ -415,12 +422,19 @@ def test_case10_template_fallback_truncates_long_raw_reviews():
 # Case 11: 搜尋雜訊阻斷防禦與電話號碼保底檢索 (Search Noise Unblocking & Phone Grounding Rescue)
 # ==============================================================================
 @pytest.mark.asyncio
-async def test_case11_search_noise_unblocking_and_phone_grounding_rescue():
+async def test_case11_search_noise_unblocking_and_phone_grounding_rescue(monkeypatch: pytest.MonkeyPatch):
     """Case 11: 驗證當帶商圈搜尋回傳不相干雜訊候選（如大和町、大和屋）導致比對失敗時，
 
     系統不會受非空候選誤導，而是由 match_found 驅動回退階梯，
     以日本電話號碼精準檢索保底成功召回真身 (Yamatoshi -> 七代目 山利)。
     """
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.db.repositories.restaurant.RestaurantRepository.get_by_google_place_id", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        "src.db.repositories.restaurant.RestaurantRepository.save_restaurant_with_tabelog", AsyncMock(return_value=None)
+    )
     mock_places_client = MagicMock()
     mock_tabelog_scraper = MagicMock()
     mock_entity_resolver = MagicMock()
@@ -2172,13 +2186,17 @@ async def test_regression_all_in_one_prewarm_flow():
 # Case 27: 廣域預熱互動防護與狀態防卡死 (Wide-Area Prewarm Disambiguation & Safe Fallback)
 # ==============================================================================
 @pytest.mark.asyncio
-async def test_regression_prewarm_cancellation_and_invalid_choice():
+async def test_regression_prewarm_cancellation_and_invalid_choice(monkeypatch: pytest.MonkeyPatch):
     """Case 27: 驗證 Telegram 廣域預熱防護 (/prewarm 北海道)：
     1. 針對都道府縣級大區域主動觸發分區選單 (1.札幌 / 2.函館 / 3.小樽 / 全部 / 取消)，不盲搜 Places。
     2. 使用者後續輸入「取消」，乾淨清除 pending_prewarm_options，不建立預熱任務並溫和回覆。
     3. 再次觸發選單後，若使用者輸入越界號碼 (如 "99") 或普通問句，系統自動清除待確認狀態，
        安全銜接至正常指令或 Agent 處理，絕不拋出 IndexError 崩潰或卡死對話狀態。
     """
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.bot.handlers.TelegramBotHandler._background_check_and_archive", AsyncMock(return_value=None)
+    )
     from src.bot.handlers import TelegramBotHandler
 
     class _InMemorySessionRepo:
@@ -4444,7 +4462,7 @@ def test_case_60_global_settings_forced_to_test_environment_blocks_langfuse(monk
 # ==============================================================================
 # Case 61: 本機 .env 的正式連線設定（Neon DATABASE_URL、API key、IDE bridge）漏進測試
 # ==============================================================================
-async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_path: Any) -> None:
+async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_path: Any, network_guard: Any) -> None:
     """Case 61: 測試期間的 settings 必須等同「無 .env 的 CI」，且無任何通往正式服務的設定
 
     [根本原因]
@@ -4509,3 +4527,67 @@ async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_
     with pytest.raises(psycopg.OperationalError):
         async with pool.connection():
             pass
+    assert [v.kind for v in network_guard.violations] == ["db"]
+    network_guard.violations.clear()
+
+
+# ==============================================================================
+# Case 62: 測試網路守門——任何對外連線都必須被阻斷並記錄（即使受測程式吞掉例外）
+# ==============================================================================
+async def test_case_62_network_guard_blocks_and_records_every_outbound_access(network_guard: Any) -> None:
+    """Case 62: tests/network_guard.py 必須攔截所有對外連線層，並放行 in-process 用戶端
+
+    [根本原因]
+    - 受測程式普遍以 `except Exception` 吞掉連線錯誤（例如 `cache.py:107`、`crawler.py:139`），
+      因此測試在本機默默連上正式 Neon 與真實網站，仍然全綠（見 Case 61 與 Q13 計畫 §A.5）。
+    - psycopg 透過 libpq（C）連線，不經過 Python `socket`，只攔 socket 會漏網。
+
+    [防禦邏輯]
+    - 守門在 httpx（真實網路 transport）、socket（getaddrinfo／connect）、psycopg、psycopg_pool
+      與全域 `db_pool` 各層阻斷並記錄違規；teardown 時有任何違規即讓測試失敗。
+    - 只放行 `socket.socketpair()` 內的 loopback（asyncio 內部通道）與 in-process ASGI transport。
+    """
+    import socket
+
+    import httpx
+    import psycopg
+    import src.db.connection as db_connection
+    from src.main import app
+
+    # 1. httpx 真實網路 transport
+    with pytest.raises(ConnectionError):
+        async with httpx.AsyncClient() as client:
+            await client.get("https://example.com/")
+
+    # 2. socket 層（任何非 httpx 用戶端，如 requests、google-cloud）
+    with pytest.raises(ConnectionError):
+        socket.create_connection(("example.com", 443), timeout=1)
+    raw_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        with pytest.raises(ConnectionError):
+            raw_socket.connect(("127.0.0.1", 8000))  # 本機 IDE bridge 也不放行（socket.connect 層）
+    finally:
+        raw_socket.close()
+
+    # 3. psycopg 直連與全域 db_pool
+    with pytest.raises(psycopg.OperationalError):
+        await psycopg.AsyncConnection.connect("postgresql://u:p@example.com:5432/db")
+    pool = await db_connection.get_db_pool()
+    with pytest.raises(psycopg.OperationalError):
+        async with pool.connection():
+            pass
+
+    assert [v.kind for v in network_guard.violations] == ["http", "dns", "socket", "db", "db"]
+    assert network_guard.violations[0].target == "GET example.com/"
+    assert network_guard.violations[3].target == "example.com"
+
+    # 4. 放行：in-process ASGI 與 asyncio 內部 socketpair（本測試能執行 await 即代表事件迴圈正常）
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as ac:
+        assert (await ac.get("/health")).status_code == 200
+    left, right = socket.socketpair()
+    left.close()
+    right.close()
+    assert len(network_guard.violations) == 5
+
+    # 刻意觸發的違規不應讓本測試在 teardown 失敗
+    network_guard.violations.clear()

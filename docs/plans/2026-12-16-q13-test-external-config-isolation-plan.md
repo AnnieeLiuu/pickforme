@@ -1,7 +1,7 @@
 # Q13: Test External-Config Isolation Plan（測試環境外部設定隔離）
 
 - **Date**: 2026-12-16
-- **Status**: In progress — Step 1 done（本機 commit；探針驗證：Neon／Groq／Gemini／Geocoding／Ollama 連線歸零，pytest 13.7s → 9s）；§5 唯讀查詢完成、測試假資料已刪除（見 5.1）；Steps 2–3 待做
+- **Status**: Completed — Step 1（2026-12-16）、Steps 2–3（2026-12-17）、§5 唯讀查詢與假資料清除皆完成
 - **Parent**: [`2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md`](2026-12-16-test-isolation-langfuse-pin-and-characterization-plan.md) §A.5（調查結果）；[`2026-12-16-harness-extraction-inventory.md`](2026-12-16-harness-extraction-inventory.md) §H
 - **Priority**: 最高。第 1 步排在 Q8 之前；第 2、3 步在 C1 之前完成。
 - **Push freeze**：第 1 步完成前 PickForMe **不 push**（pre-push hook 會在本機跑 pytest，每次都會寫入正式 Neon）。文件與程式可先在本機 commit，第 1 步完成後一起 push。
@@ -90,6 +90,16 @@ autouse fixture 維持 Q11 的 `setenv`／`setattr(ENVIRONMENT)`。
 - 調查時遇到的兩個坑要寫進實作註解：取堆疊要用 `lookup_lines=False`（否則觸發 pytest assertion rewrite 的 AST 遞迴錯誤），以及 Windows asyncio 的 loopback socketpair 必須放行。
 - 回歸測試：守門機制本身會攔截一個刻意的 `httpx` 呼叫與一個 `psycopg` 連線。
 
+### 3.1 實作結果（2026-12-17）
+
+- `tests/network_guard.py`（由 `scratch/netguard_probe.py` 升級，scratch 檔已刪除）＋ `tests/conftest.py` 的 autouse fixture `network_guard`。
+- 與原計畫的差異：
+  - **全域 `db_pool` stub 的存取也算違規**（第 1 步的 stub 移入守門模組）：受測程式吞掉例外時測試仍會失敗，迫使測試明確 mock repository，而不是默默依賴「DB 連不上」的路徑。
+  - httpx 依 **transport 類型**判斷（只擋 `HTTPTransport`／`AsyncHTTPTransport`），不靠 host 白名單；ASGI／`TestClient` 自然放行。
+  - socket 層只在 `socket.socketpair()` 執行期間放行 connect；`getaddrinfo` 一律阻斷（含 `127.0.0.1`）。
+- 回歸測試：Case 62（各層阻斷與記錄、IDE bridge 的 loopback 不放行、ASGI 與 socketpair 放行）；Case 61 改為顯式清空其刻意觸發的 DB 違規。
+- 驗證：290 passed（約 10 秒）；調查探針疊加執行時零紀錄。
+
 ## 4. 第 3 步：補 mock（C1 之前）
 
 針對 §A.5 表列測試補齊 mock，使其在守門下通過且不改變斷言：
@@ -104,6 +114,8 @@ autouse fixture 維持 Q11 的 `setenv`／`setattr(ENVIRONMENT)`。
 | `test_state_2_places_ladder_excludes_seen_and_expands_radius`、`test_specialty_guide_db_write_back_and_read_through` | Yahoo grounding（`TabelogScraper._fetch_and_parse_grounding`）、`_fetch_official_authority_guide` |
 | `test_cold_storage.py:77`、`:216` | `_try_upload_to_gcs`（第 1 步已有 autouse patch；此處改為測試內明確 mock，讓意圖清楚） |
 | 重試路徑呼叫 `httpbin.org` 的測試（`tabelog_scraper.py:595`） | 守門啟用後會被抓出，逐一補 mock |
+
+**實作結果（2026-12-17）**：守門啟用後實際被攔下的是 7 個測試，全部以 `monkeypatch` 加上與原本失敗路徑等價的 mock（repository 回傳 `None`＝快取未命中／寫入失敗；Yahoo grounding 回傳 `[]`；官方攻略回傳 `None`；devops 的 `get_db_pool` 拋 `OperationalError`；背景歸檔改為 no-op），斷言未改：`test_specialty_guide_db_write_back_and_read_through`、`test_devops_subagent_run_diagnosis`、`test_state_2_places_ladder_excludes_seen_and_expands_radius`、`test_prewarm_wide_area_fallback_on_new_command_or_query`、`test_case4_…`、`test_case11_…`、`test_regression_prewarm_cancellation_and_invalid_choice`。表中 `test_telegram_handler_prewarm_command`、`test_fsm_run_pipeline_end_to_end` 在第 1 步清空 key 後已提前返回、不再嘗試連線；`test_cold_storage.py` 由 autouse 的 GCS patch 涵蓋；`httpbin.org` 路徑未被觸發——皆無須修改。
 
 這一步會**修改既有測試**（只加 mock，不改斷言）。§H Q5 的「第 0 步不改既有測試」指的是 characterization tests 不動既有測試；本步是獨立的缺陷修正，依 AGENTS.md 屬必要修改，需在計畫審查與使用者確認時明示。
 

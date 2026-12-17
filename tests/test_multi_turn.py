@@ -81,8 +81,12 @@ async def test_state_1_more_intent_inherits_session_location():
 
 
 @pytest.mark.asyncio
-async def test_state_2_places_ladder_excludes_seen_and_expands_radius():
+async def test_state_2_places_ladder_excludes_seen_and_expands_radius(monkeypatch: pytest.MonkeyPatch):
     """測試 State 2 階梯搜尋能排除 exclude_place_ids，若候選不足則擴圈至 2500m。"""
+    # Q13：明確 mock 外部依賴（原本會連正式 Neon／真實網站，錯誤被吞掉；改由 tests/network_guard.py 攔截）。
+    monkeypatch.setattr(
+        "src.services.tabelog_scraper.TabelogScraper._fetch_and_parse_grounding", AsyncMock(return_value=[])
+    )
     mock_places_client = MagicMock()
     mock_trace_logger = MagicMock()
     mock_trace_logger.log_step = AsyncMock()

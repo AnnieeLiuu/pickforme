@@ -604,7 +604,7 @@ class StepRecorder:
 **目前狀態**：Q11、Q13 第 1 步、GitLab 移除已完成並 push；正式 Neon 的測試假資料已清除（見 `2026-12-16-q13-test-external-config-isolation-plan.md` §5.1）。
 
 **下一步順序**
-1. Q13 第 2、3 步：autouse 網路守門（升級 `scratch/netguard_probe.py`）＋替約 10 個既有測試補 mock（只加 mock、不改斷言）。
+1. ~~Q13 第 2、3 步~~：已完成（2026-12-17），見 Q13 計畫 §3.1、§4。
 2. 儀表板短期修正（獨立 commit）：CI 那行改為 GitHub Actions status badge（`ci.yml/badge.svg`，連到 Actions 頁面）；頂部 3 張監控卡保留版面、明確標成「示意數據」，不再宣稱是即時數字。依 AGENTS.md 重新產生 `public/index.html` 並以 Playwright 驗收。
 3. 兩份計畫（依 AGENTS.md 交 subagent 審查）：
    - **儀表板真實資料**：命中率（`agent_steps`）、token（`agent_runs.total_tokens`）、DB 容量（`pg_database_size`）、快取新鮮度（`tabelog_cache.updated_at`）改為真實資料；沒有資料來源的（今日呼叫次數、Groq 即時 OTPM）拿掉；PR 上不連 DB，顯示「無資料」。
