@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 import httpx
 from pydantic import BaseModel, ValidationError
+from src.agent.trace import get_current_trace_logger
 from src.config import settings
 from src.services.telemetry import telemetry
 
@@ -31,6 +32,17 @@ def get_active_gemini_model() -> str:
     raw = getattr(settings, "GEMINI_MODEL", "")
     cleaned = str(raw).strip()
     return cleaned or GEMINI_PRIMARY_MODEL
+
+
+def _buffer_llm_call_to_neon(**kwargs: Any) -> None:
+    """將完整 prompt / completion 暫存到目前 run，於 finish_run 時寫入 Neon agent_llm_calls (fail-open)"""
+    trace_logger = get_current_trace_logger()
+    if trace_logger is None:
+        return
+    try:
+        trace_logger.buffer_llm_call(**kwargs)
+    except Exception as e:
+        logger.debug(f"Failed to buffer LLM call for Neon trace: {e}")
 
 
 class LLMClient:
@@ -137,10 +149,21 @@ class LLMClient:
                     },
                     latency_ms=latency_ms,
                 )
+                _buffer_llm_call_to_neon(
+                    model=model,
+                    prompt=cleaned_messages,
+                    completion=content_str,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    total_tokens=total_tokens,
+                    latency_ms=latency_ms,
+                )
 
                 return message_obj, total_tokens
-        except Exception as e:
+        except (Exception, asyncio.CancelledError) as e:
+            # CancelledError 來自外層 asyncio.wait_for 逾時，不屬於 Exception，需另外記錄後原樣拋出
             latency_ms = (time.time() - t0) * 1000
+            error_text = str(e) or type(e).__name__
             telemetry.record_generation(
                 name=f"llm-call:{model}",
                 model=model,
@@ -151,8 +174,16 @@ class LLMClient:
                     "max_tokens": body.get("max_tokens"),
                 },
                 level="ERROR",
-                status_message=str(e),
+                status_message=error_text,
                 latency_ms=latency_ms,
+            )
+            _buffer_llm_call_to_neon(
+                model=model,
+                prompt=cleaned_messages,
+                completion=None,
+                latency_ms=latency_ms,
+                status="cancelled" if isinstance(e, asyncio.CancelledError) else "error",
+                error_message=error_text,
             )
             raise
 

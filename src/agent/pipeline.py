@@ -45,7 +45,7 @@ from src.agent.stages.synthesis import (
 from src.agent.stages.synthesis import (
     execute_state_4_synthesis as stage_execute_state_4_synthesis,
 )
-from src.agent.trace import AgentTraceLogger
+from src.agent.trace import AgentTraceLogger, finalize_current_run
 from src.db.repositories.restaurant import RestaurantRepository
 from src.db.repositories.session import SessionRepository
 from src.db.repositories.specialty_guide import SpecialtyGuideRepository
@@ -265,12 +265,14 @@ class FoodRecommendationFSM:
         """FSM 狀態機執行主入口"""
         self.early_response = None
         self._last_distant_station_gems = []
-        await self.trace_logger.start_run(chat_id=chat_id, user_query=user_message)
+        run_id = await self.trace_logger.start_run(chat_id=chat_id, user_query=user_message)
+        # Langfuse trace id 由 Neon run_id 推導，兩邊用同一個 ID 互查 (trace_id_for_run)
         trace = telemetry.start_trace(
             name="handle-user-request",
             session_id=str(chat_id) if chat_id else None,
             user_id=str(chat_id) if chat_id else None,
             input_data={"message": user_message, "has_location": user_location is not None},
+            run_id=run_id,
         )
 
         try:
@@ -279,7 +281,11 @@ class FoodRecommendationFSM:
             parsed = await self.execute_state_1_intent(
                 user_message, user_location, conversation_history, chat_id=chat_id
             )
-            telemetry.end_span(span_s1, output_data=parsed)
+            # Langfuse 只留摘要：完整解析結果已由 state_1_intent 步驟寫入 Neon
+            telemetry.end_span(
+                span_s1,
+                output_data={k: parsed.get(k) for k in ("intent", "location", "cuisine") if k in parsed},
+            )
             intent = parsed.get("intent", "search")
 
             # 分支 0: QuickPassGate 0ms 直接秒回 (問候/道謝/健康檢查/安全絆線)
@@ -608,7 +614,18 @@ class FoodRecommendationFSM:
 
         except Exception as e:
             logger.error(f"FSM Pipeline execution error: {e}", exc_info=True)
+            error_text = f"{type(e).__name__}: {e}"
+            await self.trace_logger.log_step(
+                action_type="pipeline_error",
+                tool_name="run_pipeline",
+                error_message=error_text,
+            )
             await self.trace_logger.finish_run(status="failed")
             err_msg = f"抱歉，美食推薦管線處理時遭遇問題：{str(e)}"
-            telemetry.end_trace(trace, output_data=err_msg)
+            telemetry.end_open_span(level="ERROR", status_message=error_text[:500])
+            telemetry.end_trace(trace, output_data=err_msg, level="ERROR", status_message=error_text[:500])
             return err_msg
+        finally:
+            # 保底：任何提前 return 都要結束 Neon run 與 Langfuse trace，並清除本次請求的 context
+            await finalize_current_run()
+            telemetry.end_current_trace()

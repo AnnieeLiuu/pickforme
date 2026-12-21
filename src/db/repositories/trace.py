@@ -87,3 +87,37 @@ class TraceRepository:
                 )
                 await conn.commit()
         return step_id
+
+    async def record_llm_calls(self, run_id: UUID, calls: list[dict[str, Any]]) -> None:
+        """批次寫入單一 run 的完整 LLM prompt / completion (agent_llm_calls)"""
+        if not calls:
+            return
+        pool = await get_db_pool()
+        sql = """
+            INSERT INTO agent_llm_calls (
+                call_id, run_id, call_index, model, prompt, completion,
+                prompt_tokens, completion_tokens, total_tokens, latency_ms, status, error_message
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+        """
+        rows = [
+            (
+                uuid4(),
+                run_id,
+                c.get("call_index"),
+                c.get("model"),
+                json.dumps(c.get("prompt"), ensure_ascii=False, default=str) if c.get("prompt") is not None else None,
+                c.get("completion"),
+                c.get("prompt_tokens"),
+                c.get("completion_tokens"),
+                c.get("total_tokens"),
+                c.get("latency_ms"),
+                c.get("status"),
+                c.get("error_message"),
+            )
+            for c in calls
+        ]
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.executemany(sql, rows)
+                await conn.commit()

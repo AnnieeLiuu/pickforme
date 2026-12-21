@@ -1,7 +1,11 @@
+import json
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
+import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 from src.main import app
@@ -70,7 +74,27 @@ async def test_cold_storage_archiver_export_and_analyze(tmp_path):
                 "created_at": now,
             }
         ],
+        # 3rd fetchall: agent_llm_calls (完整 prompt / completion)
+        [
+            {
+                "call_id": uuid4(),
+                "run_id": run_id_1,
+                "call_index": 1,
+                "model": "groq/qwen3.8-27b",
+                "prompt": [{"role": "user", "content": "新宿 拉麵"}],
+                "completion": '{"intent": "search"}',
+                "prompt_tokens": 1200,
+                "completion_tokens": 300,
+                "total_tokens": 1500,
+                "latency_ms": 800,
+                "status": "ok",
+                "error_message": None,
+                "created_at": now,
+            }
+        ],
     ]
+    # to_regclass('public.agent_llm_calls') IS NOT NULL -> 表已建立
+    mock_cur.fetchone.return_value = (True,)
 
     with patch("src.services.cold_storage.get_db_pool", new_callable=AsyncMock, return_value=mock_pool):
         archiver = ColdStorageArchiver(local_dir=tmp_path)
@@ -79,7 +103,12 @@ async def test_cold_storage_archiver_export_and_analyze(tmp_path):
         assert res["status"] == "success"
         assert res["runs_archived"] == 1
         assert res["steps_archived"] == 1
-        assert len(res["parquet_files"]) == 2
+        assert res["llm_calls_archived"] == 1
+        assert len(res["parquet_files"]) == 3
+        llm_file = next(p for p in res["parquet_files"] if "agent_llm_calls_" in p)
+        llm_table = pq.read_table(llm_file).to_pylist()
+        assert llm_table[0]["run_id"] == str(run_id_1)
+        assert json.loads(llm_table[0]["prompt"]) == [{"role": "user", "content": "新宿 拉麵"}]
         assert res["hot_deleted"] is True
 
         # 檢驗 DuckDB 分析引擎
@@ -124,7 +153,9 @@ async def test_cold_storage_stateless_cloud_run_safety_lock_blocks_delete(tmp_pa
             }
         ],
         [],
+        [],
     ]
+    mock_cur.fetchone.return_value = (True,)
 
     with (
         patch("src.services.cold_storage.get_db_pool", new_callable=AsyncMock, return_value=mock_pool),
@@ -209,6 +240,8 @@ async def test_auto_archive_by_watermark_exceeded_archives_only_overflow(tmp_pat
         ],
         # 2nd fetchall: agent_steps
         [],
+        # 3rd fetchall: agent_llm_calls
+        [],
     ]
 
     with patch("src.services.cold_storage.get_db_pool", new_callable=AsyncMock, return_value=mock_pool):
@@ -222,6 +255,93 @@ async def test_auto_archive_by_watermark_exceeded_archives_only_overflow(tmp_pat
         # 確認 LIMIT 參數確實只抓多出來的 2 筆
         limit_call = mock_cur.execute.call_args_list[1]
         assert limit_call.args[1] == (2,)
+
+
+def _single_run_cursor(now: datetime, run_id: Any) -> tuple[MagicMock, MagicMock, AsyncMock]:
+    mock_pool = MagicMock()
+    mock_conn = MagicMock()
+    mock_conn.commit = AsyncMock()
+    mock_cur = AsyncMock()
+    mock_pool.connection.return_value.__aenter__.return_value = mock_conn
+    mock_conn.cursor.return_value.__aenter__.return_value = mock_cur
+    mock_cur.fetchall.side_effect = [
+        [
+            {
+                "run_id": run_id,
+                "chat_id": 1,
+                "user_query": "梅田 燒肉",
+                "model_used": "gemini",
+                "total_tokens": 900,
+                "latency_ms": 700,
+                "status": "completed",
+                "created_at": now,
+            }
+        ],
+        [],
+        [
+            {
+                "call_id": uuid4(),
+                "run_id": run_id,
+                "call_index": 1,
+                "model": "gemini",
+                "prompt": [{"role": "user", "content": "梅田 燒肉"}],
+                "completion": "ok",
+                "prompt_tokens": 800,
+                "completion_tokens": 100,
+                "total_tokens": 900,
+                "latency_ms": 600,
+                "status": "ok",
+                "error_message": None,
+                "created_at": now,
+            }
+        ],
+    ]
+    return mock_pool, mock_conn, mock_cur
+
+
+@pytest.mark.asyncio
+async def test_archive_skips_llm_calls_when_table_not_created_yet(tmp_path, monkeypatch):
+    """agent_llm_calls 尚未以 init_db 建立時：先以 to_regclass 檢查並略過，不對不存在的表下 SELECT
+    (否則 psycopg 交易中止，連帶讓後續 DELETE 失敗)，runs / steps 照常歸檔。"""
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    now = datetime.now(timezone.utc)
+    mock_pool, _mock_conn, mock_cur = _single_run_cursor(now, uuid4())
+    mock_cur.fetchone.return_value = (False,)
+
+    with patch("src.services.cold_storage.get_db_pool", new_callable=AsyncMock, return_value=mock_pool):
+        res = await ColdStorageArchiver(local_dir=tmp_path).archive_traces(retention_days=14)
+
+    executed_queries = [call.args[0] for call in mock_cur.execute.call_args_list]
+    assert not any("FROM agent_llm_calls" in q for q in executed_queries)
+    assert res["llm_calls_archived"] == 0
+    assert len(res["parquet_files"]) == 2
+    assert res["hot_deleted"] is True
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_safety_lock_when_only_llm_calls_upload_fails(tmp_path, monkeypatch):
+    """Cloud Run 上 runs / steps 已上傳 GCS 但 agent_llm_calls 上傳失敗：仍須觸發防刪鎖，
+    否則 ON DELETE CASCADE 會把只存在本機暫存檔的完整 prompt 永久刪除。"""
+    monkeypatch.setenv("K_SERVICE", "pickforme-service")
+    now = datetime.now(timezone.utc)
+    mock_pool, mock_conn, mock_cur = _single_run_cursor(now, uuid4())
+    mock_cur.fetchone.return_value = (True,)
+
+    def fake_upload(self: ColdStorageArchiver, local_file_path: Path, gcs_blob_name: str) -> bool:
+        return "agent_llm_calls_" not in local_file_path.name
+
+    with (
+        patch("src.services.cold_storage.get_db_pool", new_callable=AsyncMock, return_value=mock_pool),
+        patch.object(ColdStorageArchiver, "_try_upload_to_gcs", fake_upload),
+    ):
+        res = await ColdStorageArchiver(local_dir=tmp_path).archive_traces(retention_days=14)
+
+    assert res["llm_calls_archived"] == 1
+    assert res["destination"] == "local"
+    assert res["hot_deleted"] is False
+    assert res["delete_skipped_reason"] == "gcs_upload_failed_on_stateless_cloud_run"
+    executed_queries = [call.args[0] for call in mock_cur.execute.call_args_list]
+    assert not any("DELETE FROM agent_runs" in q for q in executed_queries)
 
 
 def test_api_admin_archive_endpoint():

@@ -156,6 +156,56 @@ class ColdStorageArchiver:
                 res["db_size_mb_before"] = db_size_mb
                 return res
 
+    async def _fetch_llm_calls(self, cur: Any, run_ids: list[str]) -> list[dict[str, Any]]:
+        """查詢待歸檔 run 的 agent_llm_calls；表尚未建立 (未重跑 init_db) 時回傳空清單。
+
+        先以 to_regclass 檢查表是否存在，避免 SELECT 失敗使交易中止、連帶讓後續 DELETE 失敗。
+        """
+        await cur.execute("SELECT to_regclass('public.agent_llm_calls') IS NOT NULL;")
+        exists_row = await cur.fetchone()
+        exists = bool(exists_row and (list(exists_row.values())[0] if isinstance(exists_row, dict) else exists_row[0]))
+        if not exists:
+            logger.info("agent_llm_calls table not found; skipping LLM call archive.")
+            return []
+
+        await cur.execute(
+            """
+            SELECT call_id, run_id, call_index, model, prompt, completion, prompt_tokens,
+                   completion_tokens, total_tokens, latency_ms, status, error_message, created_at
+            FROM agent_llm_calls
+            WHERE run_id = ANY(%s)
+            ORDER BY created_at ASC, call_index ASC;
+            """,
+            (run_ids,),
+        )
+        raw_calls = await cur.fetchall()
+        columns = (
+            "call_id",
+            "run_id",
+            "call_index",
+            "model",
+            "prompt",
+            "completion",
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "latency_ms",
+            "status",
+            "error_message",
+            "created_at",
+        )
+        calls: list[dict[str, Any]] = []
+        for c in raw_calls:
+            cd = dict(c) if isinstance(c, dict) else dict(zip(columns, c))
+            cd["call_id"] = str(cd["call_id"])
+            cd["run_id"] = str(cd["run_id"])
+            if isinstance(cd.get("prompt"), (dict, list)):
+                cd["prompt"] = json.dumps(cd["prompt"], ensure_ascii=False)
+            if isinstance(cd.get("created_at"), datetime):
+                cd["created_at"] = cd["created_at"].isoformat()
+            calls.append(cd)
+        return calls
+
     async def _export_and_cleanup_runs(
         self,
         conn: Any,
@@ -242,12 +292,21 @@ class ColdStorageArchiver:
 
         created_files = [runs_parquet_path, steps_parquet_path]
 
-        # 4. 雙模冷儲存：嘗試上傳 GCS
+        # 3b. 完整 LLM prompt / completion (agent_llm_calls)：ON DELETE CASCADE 會隨 run 一併刪除，必須先匯出
+        llm_calls_data = await self._fetch_llm_calls(cur, expired_run_ids)
+        if llm_calls_data:
+            llm_calls_parquet_path = year_dir / f"agent_llm_calls_{timestamp_str}.parquet"
+            pq.write_table(pa.Table.from_pylist(llm_calls_data), llm_calls_parquet_path, compression="snappy")
+            created_files.append(llm_calls_parquet_path)
+
+        # 4. 雙模冷儲存：嘗試上傳 GCS (所有檔案都上傳成功才算 gcs，否則維持防刪鎖)
         destination = "local"
         gcs_prefix = f"traces/year={now.year}/month={now.month:02d}"
-        uploaded_runs = self._try_upload_to_gcs(runs_parquet_path, f"{gcs_prefix}/{runs_parquet_path.name}")
-        uploaded_steps = self._try_upload_to_gcs(steps_parquet_path, f"{gcs_prefix}/{steps_parquet_path.name}")
-        if uploaded_runs and uploaded_steps:
+        uploaded_all = True
+        for file_path in created_files:
+            if not self._try_upload_to_gcs(file_path, f"{gcs_prefix}/{file_path.name}"):
+                uploaded_all = False
+        if uploaded_all:
             destination = "gcs"
 
         # 5. 熱層清理：CASCADE 刪除 Neon DB 已歸檔記錄
@@ -274,6 +333,7 @@ class ColdStorageArchiver:
             "status": "success",
             "runs_archived": len(runs_data),
             "steps_archived": len(steps_data),
+            "llm_calls_archived": len(llm_calls_data),
             "parquet_files": [str(p) for p in created_files],
             "destination": destination,
             "hot_deleted": hot_deleted,
