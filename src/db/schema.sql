@@ -78,6 +78,23 @@ CREATE TABLE IF NOT EXISTS agent_steps (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+-- 6b. Agent LLM Calls (完整 prompt / completion；Langfuse 只留摘要，以 run_id 對應)
+CREATE TABLE IF NOT EXISTS agent_llm_calls (
+    call_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID REFERENCES agent_runs(run_id) ON DELETE CASCADE,
+    call_index INT,
+    model VARCHAR(100),
+    prompt JSONB,
+    completion TEXT,
+    prompt_tokens INT,
+    completion_tokens INT,
+    total_tokens INT,
+    latency_ms INT,
+    status VARCHAR(20),
+    error_message TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
 -- 7. 老饕評論向量檢索表 (Phase B: pgvector + halfvec 768 維)
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -110,6 +127,7 @@ CREATE INDEX IF NOT EXISTS idx_restaurants_google_id ON restaurants(google_place
 CREATE INDEX IF NOT EXISTS idx_restaurants_phone ON restaurants(phone);
 CREATE INDEX IF NOT EXISTS idx_prewarm_status ON prewarm_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run_id ON agent_steps(run_id);
+CREATE INDEX IF NOT EXISTS idx_agent_llm_calls_run_id ON agent_llm_calls(run_id);
 CREATE INDEX IF NOT EXISTS idx_review_restaurant_id ON review_embeddings(restaurant_id);
 CREATE INDEX IF NOT EXISTS idx_review_halfvec ON review_embeddings USING hnsw (embedding halfvec_cosine_ops);
 CREATE INDEX IF NOT EXISTS idx_specialty_guides_category ON area_specialty_guides(category);

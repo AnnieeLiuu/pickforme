@@ -247,7 +247,10 @@ async def fetch_live_data_from_db(limit: int = 15) -> tuple[list[dict[str, Any]]
                 if not rid or not cat:
                     continue
                 st_list = steps_by_run.get(rid, [])
-                step_3 = next((s for s in st_list if s.get("step_number") == 3), None)
+                # 以 action_type 找 Stage 3 步驟 (pipeline_error 等步驟可能讓 step_number 錯位)；舊資料退回 step 3
+                step_3 = next((s for s in st_list if s.get("action_type") == "state_3_tabelog"), None) or next(
+                    (s for s in st_list if s.get("step_number") == 3 and not s.get("action_type")), None
+                )
                 if not step_3:
                     continue
                 # 檢查 step_3 是否缺少 aligned_stores 或缺少 sample_reviews

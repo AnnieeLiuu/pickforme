@@ -78,12 +78,13 @@ graph TD
 | **`tabelog_cache`** | 雙平台評分快取 | 記錄 `tabelog_rating`、`match_confidence`、PayPay 支援與信用卡 JSONB。設有 7 天 TTL 過期機制。 |
 | **`chat_sessions`** | 對話狀態與雙層記憶 (Two-Tier Memory) | 記錄 `last_location` (地理點位)、`last_recommended_ids` JSONB（內含 `current` 當輪推薦、`accumulated_seen_ids` 累積排除黑名單、`working_memory` (`last_cuisine`, `last_location`, `trip_scoping`) 短期工作記憶與 `long_term_preferences` (`dietary_restrictions`, `payment_preferences`) 長期飲食禁忌/支付偏好）、`conversation_history` (保留 3 輪摘要)。 |
 | **`prewarm_jobs`** | 離線預熱任務佇列 | 支援 `SKIP LOCKED` 並行領取，支援 `/prewarm <地名>` 任務狀態與 Telegram 完成推播。 |
-| **`agent_runs` / `agent_steps`** | OTel 格式可觀測性 Trace | 記錄每次 Pipeline 總耗時、Token 消耗、狀態機各步驟的 Tool 輸入/輸出 Payload 與例外訊息。 |
+| **`agent_runs` / `agent_steps`** | OTel 格式可觀測性 Trace | 記錄每次 Pipeline 總耗時、Token 消耗、狀態機各步驟的 Tool 輸入/輸出 Payload 與例外訊息（Pipeline 例外寫入 `pipeline_error` 步驟與 `error_message`）。`run_id` 同時決定 Langfuse trace id（`trace_id_for_run`：`sha256(run_id)` 前 16 bytes，與 `Langfuse.create_trace_id(seed=run_id)` 相同）並寫入 trace `metadata.run_id`，兩邊用同一個 ID 互查。 |
+| **`agent_llm_calls`** | 完整 LLM prompt / completion | 每次 LLM 呼叫的完整 `prompt` (JSONB)、`completion`、模型、token、耗時與 `status`（`ok` / `error` / `cancelled`），以 `run_id` 對應 (`ON DELETE CASCADE`)。呼叫當下只暫存於該次請求，`finish_run` 時批次寫入，不佔用 LLM 逾時預算。Langfuse 只收 prompt / completion 摘要（長度 + 預覽）。 |
 | **`area_specialty_guides`** | 在地特色美食・飲品・伴手禮知識庫 | `(area_key, category)` 複合主鍵、`aliases` (JSONB GIN 索引)、`intro`、`specialties` (JSONB)、`source_tier` (`manual`/`grounding`)、`grounding_snippets`、`verified` |
 | **`review_embeddings`** | 評論語意向量庫 | 支援 `pgvector` halfvec(768)，供 Phase B 跨語言品項檢索與老饕心得比對。 |
 
 ### 冷層：Google Cloud Storage (GCS) + DuckDB
-- **資料檔案**：`gs://pickforme-cold-archive/traces/year=2026/month=10/*.parquet` (Snappy 壓縮檔)。
+- **資料檔案**：`gs://pickforme-cold-archive/traces/year=2026/month=10/*.parquet` (Snappy 壓縮檔)，含 `agent_runs_*`、`agent_steps_*` 與 `agent_llm_calls_*`（表尚未建立時略過）。任一檔案上傳失敗即視為未上傳 GCS，Cloud Run 上不刪熱層。
 - **用途**：免連線 Live DB 即可使用 DuckDB 進行百萬級離線效能分析、Prompt A/B 評測與回歸實驗。
 
 ---

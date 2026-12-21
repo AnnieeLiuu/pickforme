@@ -11,6 +11,11 @@
   - GitLab CI 有、GitHub Actions 尚未涵蓋（待決定）：`deploy-cloud-run` 自動／手動部署 job（目前改以 `scripts/deploy_cloud_run.sh` 手動部署）、PR／非 main 分支的 4-Tier eval gate、pytest 覆蓋率與 JUnit 報告。
 
 ### Changed
+- **Langfuse ↔ Neon 單一 ID 對應、Langfuse 只留摘要 (`src/services/telemetry.py`, `src/agent/trace.py`, `src/agent/llm_client.py`, `src/agent/pipeline.py`, `src/db/schema.sql`, `src/db/repositories/trace.py`, `src/services/cold_storage.py`, `scripts/analyze_traces.py`, `tests/test_trace_linking.py`)**，計畫見 `docs/plans/2026-12-21-langfuse-neon-trace-linking-plan.md`：
+  - Langfuse trace id 由 Neon `run_id` 推導並寫入 `metadata.run_id`；Langfuse span / generation 輸入輸出改為摘要，完整 LLM prompt / completion 改存 Neon 新表 `agent_llm_calls`（需執行 `python -m src.db.init_db` 建表），並隨冷層歸檔匯出 Parquet 上傳 GCS（任一檔上傳失敗即維持防刪鎖）。
+  - 修正：Langfuse 子 span 與 generation 原本未掛在 trace 底下（Langfuse 5.x `client.start_observation` 不設 current context，各自成為獨立 trace），改由 trace / span 物件建立子節點；`propagate_attributes` 於 trace 結束時離開，不再外洩到之後的背景任務。
+  - 修正：共用 Handler 的並發請求共用同一個 `AgentTraceLogger` 而互相覆寫 `run_id`，改以 ContextVar 保存每個請求的 run 狀態。
+  - 修正：Pipeline 例外時寫入 `pipeline_error` 步驟與 `error_message`、Langfuse trace 標記 `ERROR`；提前 return（例如無座標）也會在 `finally` 結束 run 與 trace。`analyze_traces.py` 改以 `action_type` 找 Stage 3 步驟。
 - **老饕主題錨定與專門店 vs 附餐名店柔性排序 (`config/skills/scenarios/card-synthesis.md`, `src/agent/skill_loader.py`, `src/agent/stages/synthesis.py`, `src/agent/stages/enrichment/scoring.py`, `src/agent/stages/enrichment/orchestrator.py`, `tests/test_real_world_regressions.py`)**：
   - 依生產追蹤 `78f550aa`（「靜岡 親子丼」➔ 推薦戶隱蕎麥麵店且必點寫蕎麥麵、理由通篇大讚蕎麥麵）修復：Stage 4 卡片生成新增「老饕主題一致性與複合名店規範」，`must_order` 嚴格鎖定目標料理或其套餐，推薦理由自然帶出複合名店背景並闡明常客推薦目標料理之風味特色（為什麼值得吃）；Stage 3 `scoring.py` 依 Tabelog genre / 店名動態實施專門店加權 `+0.10` 與附餐名店柔性降權 `-0.10`（總差額 `0.20`），既確保專門店優先排列，亦保護 3.50+ 分老饕名店不被評分倒掛擠掉（Case 56）。
 - **全品類通用前置類型防線 (`src/agent/schemas.py`, `config/prompts/intent_parser.md`, `src/agent/stages/intent.py`, `src/db/repositories/session.py`, `src/services/category_guard.py`, `src/agent/stages/places_search.py`, `src/agent/pipeline.py`, `tests/test_real_world_regressions.py`)**：

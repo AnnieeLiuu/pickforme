@@ -38,7 +38,12 @@ def test_telemetry_disabled_in_test_environment():
 
 
 def test_telemetry_enabled_mock_client():
-    """驗證在配置完備且非 test 環境下，TelemetryManager 正確轉發 Trace, Span 與 Generation"""
+    """驗證在配置完備且非 test 環境下，TelemetryManager 正確轉發 Trace, Span 與 Generation。
+
+    子節點必須由 trace / span 物件的 start_observation 建立：Langfuse 5.x 的 client.start_observation
+    不會把回傳物件設成 current context，直接用 client 建立的 span / generation 會各自成為獨立 trace。
+    Langfuse 只收摘要 (長度 + 預覽)，完整內容以 Neon 為準。
+    """
     custom_settings = Settings(
         ENVIRONMENT="production",
         LANGFUSE_PUBLIC_KEY="pk-lf-prod",
@@ -51,15 +56,9 @@ def test_telemetry_enabled_mock_client():
     mock_trace = MagicMock()
     mock_span = MagicMock()
     mock_gen = MagicMock()
-
-    def mock_start_observation(name, as_type="span", **kwargs):
-        if as_type == "chain":
-            return mock_trace
-        elif as_type == "generation":
-            return mock_gen
-        return mock_span
-
-    mock_client.start_observation.side_effect = mock_start_observation
+    mock_client.start_observation.return_value = mock_trace
+    mock_trace.start_observation.return_value = mock_span
+    mock_span.start_observation.return_value = mock_gen
 
     mgr = TelemetryManager()
     mgr._client = mock_client
@@ -72,7 +71,7 @@ def test_telemetry_enabled_mock_client():
         mock_ctx = MagicMock()
         mock_propagate.return_value = mock_ctx
 
-        # 1. Start Trace
+        # 1. Start Trace (無 run_id：不指定 trace_context)
         trace = mgr.start_trace(
             name="handle-user-request",
             session_id="12345",
@@ -87,38 +86,38 @@ def test_telemetry_enabled_mock_client():
             environment="production",
             metadata={},
         )
-        mock_client.start_observation.assert_called_with(
+        mock_client.start_observation.assert_called_once_with(
             name="handle-user-request",
             as_type="chain",
             input={"message": "東京拉麵"},
             metadata={},
         )
 
-        # 2. Start Span
+        # 2. Start Span：掛在 trace 底下
         span = mgr.start_span("classify-intent", input_data={"query": "東京拉麵"})
         assert span == mock_span
-        mock_client.start_observation.assert_called_with(
+        mock_trace.start_observation.assert_called_once_with(
             name="classify-intent",
             as_type="span",
             input={"query": "東京拉麵"},
             metadata={},
         )
 
-        # 3. Record Generation under Span
+        # 3. Record Generation：掛在目前 span 底下，prompt / completion 只送摘要
         mgr.record_generation(
             name="llm-call:gemini",
             model="gemini-2.5-flash",
-            prompt=[{"role": "user", "content": "hi"}],
+            prompt=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
             completion='{"intent": "search"}',
             usage={"input": 10, "output": 20, "total": 30},
             latency_ms=150.5,
         )
-        mock_client.start_observation.assert_called_with(
+        mock_span.start_observation.assert_called_once_with(
             name="llm-call:gemini",
             as_type="generation",
             model="gemini-2.5-flash",
-            input=[{"role": "user", "content": "hi"}],
-            output='{"intent": "search"}',
+            input={"message_count": 2, "total_chars": 5, "last_user_preview": "hi"},
+            output={"length": 20, "preview": '{"intent": "search"}'},
             model_parameters={},
             usage_details={"input": 10, "output": 20, "total": 30},
             level="DEFAULT",
@@ -126,15 +125,18 @@ def test_telemetry_enabled_mock_client():
             metadata={"latency_ms": 150.5},
         )
         mock_gen.end.assert_called_once()
+        # 沒有任何子節點經由 client 直接建立
+        assert mock_client.start_observation.call_count == 1
 
-        # 4. End Span & End Trace
+        # 4. End Span & End Trace (短 dict 原樣保留，字串摘要化)
         mgr.end_span(span, output_data={"status": "ok"})
         mock_span.update.assert_called_once_with(output={"status": "ok"})
         mock_span.end.assert_called_once()
 
         mgr.end_trace(trace, output_data="最終卡片")
-        mock_trace.update.assert_called_once_with(output="最終卡片")
+        mock_trace.update.assert_called_once_with(output={"length": 4, "preview": "最終卡片"})
         mock_trace.end.assert_called_once()
+        mock_ctx.__exit__.assert_called_once()
 
 
 def test_telemetry_fail_open_resilience():

@@ -617,5 +617,6 @@ async def execute_state_4_synthesis(
             tool_input={"stores_count": len(stores), "cuisine": cuisine, "category": cat, "error": str(e)},
             tool_output={"card_content": fallback_card, "length": len(fallback_card)},
             latency_ms=latency,
+            error_message=f"{type(e).__name__}: {e}",
         )
         return fallback_card
