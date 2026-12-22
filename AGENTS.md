@@ -60,6 +60,13 @@ Temporary scripts created in `scratch/` MUST follow: 1. Verify POC in `scratch/`
 
 ---
 
+## 📝 Issue 先行規範 (Issue-First Workflow)
+
+1. **改程式前先開 issue**：用繁體中文寫清楚問題、原因與修法，以結論為主。
+2. **PR 連回 issue**：PR 描述寫 `Closes #N`，合併時自動關閉 issue。
+
+---
+
 ## 📄 Documentation & Pages Co-Evolution Guidelines (文件與可觀測性看板同步強制規範)
 
 Whenever modifying code, schemas, configurations, or business logic, review and update all related docs before completion:
