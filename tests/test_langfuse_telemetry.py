@@ -169,7 +169,7 @@ def test_telemetry_fail_open_resilience():
 
 @pytest.mark.asyncio
 async def test_llm_client_records_generation_with_telemetry():
-    """驗證 LLMClient._call_openai_compatible_api 呼叫時會自動呼叫 telemetry.record_generation"""
+    """驗證 LLMClient._call_openai_compatible_api 在 HTTP 呼叫前開始 generation、成功後以 usage 收尾一次。"""
     from src.agent.llm_client import LLMClient
     from src.services.telemetry import telemetry
 
@@ -180,9 +180,21 @@ async def test_llm_client_records_generation_with_telemetry():
         "choices": [{"message": {"content": "ok"}}],
         "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17},
     }
+    events: list[str] = []
+    handle = object()
+
+    def fake_start(**kwargs):
+        events.append("start_generation")
+        return handle
+
+    async def fake_post(*args, **kwargs):
+        events.append("http_post")
+        return mock_resp
 
     with (
-        patch("httpx.AsyncClient.post", return_value=mock_resp),
+        patch("httpx.AsyncClient.post", side_effect=fake_post),
+        patch.object(telemetry, "start_generation", side_effect=fake_start) as mock_start,
+        patch.object(telemetry, "finish_generation") as mock_finish,
         patch.object(telemetry, "record_generation") as mock_record_gen,
     ):
         msg, tokens = await llm._call_openai_compatible_api(
@@ -193,8 +205,143 @@ async def test_llm_client_records_generation_with_telemetry():
         )
         assert msg["content"] == "ok"
         assert tokens == 17
-        mock_record_gen.assert_called_once()
-        kwargs = mock_record_gen.call_args.kwargs
-        assert kwargs["name"] == "llm-call:mock-model"
-        assert kwargs["model"] == "mock-model"
-        assert kwargs["usage"] == {"input": 12, "output": 5, "total": 17}
+        assert events == ["start_generation", "http_post"]
+        start_kwargs = mock_start.call_args.kwargs
+        assert start_kwargs["name"] == "llm-call:mock-model"
+        assert start_kwargs["model"] == "mock-model"
+        mock_finish.assert_called_once()
+        assert mock_finish.call_args.args[0] is handle
+        finish_kwargs = mock_finish.call_args.kwargs
+        assert finish_kwargs["usage"] == {"input": 12, "output": 5, "total": 17}
+        assert finish_kwargs["completion"] == "ok"
+        mock_record_gen.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_llm_client_generation_spans_real_call_duration_on_error():
+    """Regression: generation 的開始時間必須早於 LLM 呼叫，失敗時以 ERROR 收尾且只收尾一次。
+
+    根因：原本在 LLM 呼叫結束後才以 record_generation 建立並立刻結束 generation，Langfuse 的開始與結束
+    時間幾乎相同。真實案例：run 85c50892-b445-4b7f-8b6b-3b2a3a2b22e0 中 Gemini 503 那次實際卡了 8.9 秒，
+    Langfuse span 卻只有約 1.0ms，排查時會誤判 LLM 很快。防禦：呼叫前 start_generation，結束時 finish_generation。
+    """
+    from src.agent.llm_client import LLMClient
+    from src.services.telemetry import telemetry
+
+    llm = LLMClient()
+    events: list[str] = []
+    handle = object()
+
+    def fake_start(**kwargs):
+        events.append("start_generation")
+        return handle
+
+    async def failing_post(*args, **kwargs):
+        events.append("http_post")
+        raise RuntimeError("upstream 503")
+
+    with (
+        patch("httpx.AsyncClient.post", side_effect=failing_post),
+        patch.object(telemetry, "start_generation", side_effect=fake_start),
+        patch.object(telemetry, "finish_generation") as mock_finish,
+    ):
+        with pytest.raises(RuntimeError):
+            await llm._call_openai_compatible_api(
+                url="http://mock-llm",
+                api_key="test-key",
+                model="mock-model",
+                messages=[{"role": "user", "content": "test"}],
+            )
+    assert events == ["start_generation", "http_post"]
+    mock_finish.assert_called_once()
+    assert mock_finish.call_args.args[0] is handle
+    assert mock_finish.call_args.kwargs["level"] == "ERROR"
+    assert mock_finish.call_args.kwargs["status_message"] == "upstream 503"
+
+
+def test_start_and_finish_generation_under_current_span():
+    """start_generation 只帶 prompt 摘要建立 generation；finish_generation 補輸出摘要與 usage 後結束一次。"""
+    custom_settings = Settings(
+        ENVIRONMENT="production",
+        LANGFUSE_PUBLIC_KEY="pk-lf-prod",
+        LANGFUSE_SECRET_KEY="sk-lf-prod",
+    )
+    mock_client = MagicMock()
+    mock_trace = MagicMock()
+    mock_span = MagicMock()
+    mock_gen = MagicMock()
+    mock_client.start_observation.return_value = mock_trace
+    mock_trace.start_observation.return_value = mock_span
+    mock_span.start_observation.return_value = mock_gen
+
+    mgr = TelemetryManager()
+    mgr._client = mock_client
+    mgr._initialized = True
+
+    with (
+        patch("src.services.telemetry.settings", custom_settings),
+        patch("langfuse.propagate_attributes"),
+    ):
+        trace = mgr.start_trace(name="handle-user-request")
+        span = mgr.start_span("classify-intent")
+
+        gen = mgr.start_generation(
+            name="llm-call:gemini",
+            model="gemini-2.5-flash",
+            prompt=[{"role": "user", "content": "hi"}],
+            model_parameters={"temperature": 0.2},
+        )
+        assert gen is mock_gen
+        mock_span.start_observation.assert_called_once_with(
+            name="llm-call:gemini",
+            as_type="generation",
+            model="gemini-2.5-flash",
+            input={"message_count": 1, "total_chars": 2, "last_user_preview": "hi"},
+            model_parameters={"temperature": 0.2},
+        )
+        mock_gen.end.assert_not_called()
+
+        mgr.finish_generation(
+            gen,
+            completion="ok",
+            usage={"input": 3, "output": 1, "total": 4},
+            latency_ms=8900.0,
+        )
+        mock_gen.update.assert_called_once_with(
+            output={"length": 2, "preview": "ok"},
+            usage_details={"input": 3, "output": 1, "total": 4},
+            level="DEFAULT",
+            status_message=None,
+            metadata={"latency_ms": 8900.0},
+        )
+        mock_gen.end.assert_called_once()
+
+        mgr.end_span(span)
+        mgr.end_trace(trace)
+
+
+def test_generation_lifecycle_is_noop_when_disabled_or_failing():
+    """測試環境回傳 NoOpSpan；Langfuse 拋錯時 start 降級為 NoOpSpan，finish 不拋出例外。"""
+    mgr = TelemetryManager()
+    gen = mgr.start_generation(name="llm-call", model="m", prompt="hello")
+    assert isinstance(gen, NoOpSpan)
+    mgr.finish_generation(gen, completion="world")
+
+    custom_settings = Settings(
+        ENVIRONMENT="production",
+        LANGFUSE_PUBLIC_KEY="pk-lf-prod",
+        LANGFUSE_SECRET_KEY="sk-lf-prod",
+    )
+    mock_client = MagicMock()
+    mock_client.start_observation.side_effect = RuntimeError("Network timeout to Langfuse Cloud")
+    failing_mgr = TelemetryManager()
+    failing_mgr._client = mock_client
+    failing_mgr._initialized = True
+    with patch("src.services.telemetry.settings", custom_settings):
+        failed = failing_mgr.start_generation(name="llm-call", model="m", prompt="hello")
+        assert isinstance(failed, NoOpSpan)
+
+    broken_gen = MagicMock()
+    broken_gen.update.side_effect = RuntimeError("boom")
+    mgr.finish_generation(broken_gen, completion="x")
+    broken_gen.end.assert_called_once()
