@@ -401,50 +401,6 @@ class TelemetryManager:
         except Exception as e:
             logger.warning("Error ending Langfuse generation: %s", e, exc_info=False)
 
-    def record_generation(
-        self,
-        name: str,
-        model: str,
-        prompt: Any,
-        completion: Any,
-        model_parameters: Optional[dict[str, Any]] = None,
-        usage: Optional[dict[str, int]] = None,
-        level: str = "DEFAULT",
-        status_message: Optional[str] = None,
-        latency_ms: Optional[float] = None,
-    ) -> None:
-        """Records an already finished generation under the current span/trace.
-
-        開始與結束時間會幾乎相同，無法反映 LLM 耗時；LLM 呼叫請改用 ``start_generation`` / ``finish_generation``。
-        Langfuse 只收 prompt / completion 摘要；完整內容寫入 Neon ``agent_llm_calls`` (以 run_id 對應)。
-        """
-        client = self._get_client()
-        if not client:
-            return
-
-        try:
-            metadata: dict[str, Any] = {}
-            if latency_ms is not None:
-                metadata["latency_ms"] = latency_ms
-
-            parent = self._current_parent()
-            factory = parent if parent is not None else client
-            gen = factory.start_observation(
-                name=name,
-                as_type="generation",
-                model=model,
-                input=summarize_messages(prompt),
-                output=summarize_text(completion),
-                model_parameters=model_parameters or {},
-                usage_details=self._usage_details(usage),
-                level=level,  # type: ignore[arg-type]
-                status_message=status_message,
-                metadata=metadata,
-            )
-            gen.end()
-        except Exception as e:
-            logger.warning("Error recording Langfuse generation: %s", e, exc_info=False)
-
     def flush(self) -> None:
         """Flushes buffered events before application shutdown."""
         if self._client:

@@ -28,12 +28,9 @@ def test_telemetry_disabled_in_test_environment():
             span.end()
 
         # 生成記錄不拋錯
-        mgr.record_generation(
-            name="llm-call",
-            model="test-model",
-            prompt="hello",
-            completion="world",
-        )
+        gen = mgr.start_generation(name="llm-call", model="test-model", prompt="hello")
+        assert isinstance(gen, NoOpSpan)
+        mgr.finish_generation(gen, completion="world")
         mgr.end_trace(trace)
 
 
@@ -103,11 +100,14 @@ def test_telemetry_enabled_mock_client():
             metadata={},
         )
 
-        # 3. Record Generation：掛在目前 span 底下，prompt / completion 只送摘要
-        mgr.record_generation(
+        # 3. Generation：呼叫前建立並掛在目前 span 底下，結束時補上摘要與 usage (prompt / completion 只送摘要)
+        gen = mgr.start_generation(
             name="llm-call:gemini",
             model="gemini-2.5-flash",
             prompt=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
+        )
+        mgr.finish_generation(
+            gen,
             completion='{"intent": "search"}',
             usage={"input": 10, "output": 20, "total": 30},
             latency_ms=150.5,
@@ -117,8 +117,10 @@ def test_telemetry_enabled_mock_client():
             as_type="generation",
             model="gemini-2.5-flash",
             input={"message_count": 2, "total_chars": 5, "last_user_preview": "hi"},
-            output={"length": 20, "preview": '{"intent": "search"}'},
             model_parameters={},
+        )
+        mock_gen.update.assert_called_once_with(
+            output={"length": 20, "preview": '{"intent": "search"}'},
             usage_details={"input": 10, "output": 20, "total": 30},
             level="DEFAULT",
             status_message=None,
@@ -195,7 +197,6 @@ async def test_llm_client_records_generation_with_telemetry():
         patch("httpx.AsyncClient.post", side_effect=fake_post),
         patch.object(telemetry, "start_generation", side_effect=fake_start) as mock_start,
         patch.object(telemetry, "finish_generation") as mock_finish,
-        patch.object(telemetry, "record_generation") as mock_record_gen,
     ):
         msg, tokens = await llm._call_openai_compatible_api(
             url="http://mock-llm",
@@ -214,14 +215,13 @@ async def test_llm_client_records_generation_with_telemetry():
         finish_kwargs = mock_finish.call_args.kwargs
         assert finish_kwargs["usage"] == {"input": 12, "output": 5, "total": 17}
         assert finish_kwargs["completion"] == "ok"
-        mock_record_gen.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_llm_client_generation_spans_real_call_duration_on_error():
     """Regression: generation 的開始時間必須早於 LLM 呼叫，失敗時以 ERROR 收尾且只收尾一次。
 
-    根因：原本在 LLM 呼叫結束後才以 record_generation 建立並立刻結束 generation，Langfuse 的開始與結束
+    根因：原本在 LLM 呼叫結束後才以 record_generation (已移除) 建立並立刻結束 generation，Langfuse 的開始與結束
     時間幾乎相同。真實案例：run 85c50892-b445-4b7f-8b6b-3b2a3a2b22e0 中 Gemini 503 那次實際卡了 8.9 秒，
     Langfuse span 卻只有約 1.0ms，排查時會誤判 LLM 很快。防禦：呼叫前 start_generation，結束時 finish_generation。
     """

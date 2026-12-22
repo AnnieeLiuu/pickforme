@@ -10,7 +10,7 @@ Langfuse 5.x 的 `start_observation` 不接受開始時間，無法事後補，�
 
 ## 變更
 
-1. `src/services/telemetry.py`：新增 `start_generation()`（呼叫前建立 generation，只帶 prompt 摘要與 model 參數，掛在目前 span 底下）與 `finish_generation()`（補上 completion 摘要、usage、level、status_message、`metadata.latency_ms` 後 `end()`）。Langfuse 關閉或出錯時回傳 `NoOpSpan`，`finish_generation` 對 `NoOpSpan` 不做事，update 失敗仍會 `end()`。`record_generation()` 保留（docstring 註明不反映耗時）。
+1. `src/services/telemetry.py`：新增 `start_generation()`（呼叫前建立 generation，只帶 prompt 摘要與 model 參數，掛在目前 span 底下）與 `finish_generation()`（補上 completion 摘要、usage、level、status_message、`metadata.latency_ms` 後 `end()`）。Langfuse 關閉或出錯時回傳 `NoOpSpan`，`finish_generation` 對 `NoOpSpan` 不做事，update 失敗仍會 `end()`。`record_generation()` 已無呼叫端，依 review 建議移除，避免之後又拿它記 LLM 呼叫。
 2. `src/agent/llm_client.py` `_call_openai_compatible_api`：送出 HTTP 前 `start_generation`，成功與失敗（含 `CancelledError`）都以 `finish_generation` 收尾且只收尾一次。429／503 重試的等待算進 generation 耗時，與 Neon `agent_llm_calls.latency_ms` 一致。
 
 ## 不改
