@@ -96,6 +96,18 @@ class LLMClient:
         if response_format:
             body["response_format"] = response_format
 
+        model_parameters = {
+            "temperature": body.get("temperature"),
+            "max_tokens": body.get("max_tokens"),
+        }
+        # 呼叫前就建立 generation，Langfuse 的開始／結束時間才會反映真實耗時 (含 429/503 重試等待)
+        generation = telemetry.start_generation(
+            name=f"llm-call:{model}",
+            model=model,
+            prompt=cleaned_messages,
+            model_parameters=model_parameters,
+        )
+        generation_finished = False
         t0 = time.time()
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -133,15 +145,10 @@ class LLMClient:
                     raise ValueError(f"Model {model} returned empty content")
 
                 latency_ms = (time.time() - t0) * 1000
-                telemetry.record_generation(
-                    name=f"llm-call:{model}",
-                    model=model,
-                    prompt=cleaned_messages,
+                generation_finished = True
+                telemetry.finish_generation(
+                    generation,
                     completion=content_str,
-                    model_parameters={
-                        "temperature": body.get("temperature"),
-                        "max_tokens": body.get("max_tokens"),
-                    },
                     usage={
                         "input": prompt_tokens,
                         "output": completion_tokens,
@@ -164,19 +171,15 @@ class LLMClient:
             # CancelledError 來自外層 asyncio.wait_for 逾時，不屬於 Exception，需另外記錄後原樣拋出
             latency_ms = (time.time() - t0) * 1000
             error_text = str(e) or type(e).__name__
-            telemetry.record_generation(
-                name=f"llm-call:{model}",
-                model=model,
-                prompt=cleaned_messages,
-                completion="",
-                model_parameters={
-                    "temperature": body.get("temperature"),
-                    "max_tokens": body.get("max_tokens"),
-                },
-                level="ERROR",
-                status_message=error_text,
-                latency_ms=latency_ms,
-            )
+            if not generation_finished:
+                generation_finished = True
+                telemetry.finish_generation(
+                    generation,
+                    completion="",
+                    level="ERROR",
+                    status_message=error_text,
+                    latency_ms=latency_ms,
+                )
             _buffer_llm_call_to_neon(
                 model=model,
                 prompt=cleaned_messages,

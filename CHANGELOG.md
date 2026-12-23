@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Langfuse generation 耗時只顯示約 1ms (`src/services/telemetry.py`, `src/agent/llm_client.py`, `tests/test_langfuse_telemetry.py`)**，計畫見 `docs/plans/2026-12-22-langfuse-generation-timing-plan.md`：
+  - 原本在 LLM 呼叫結束後才建立並結束 generation，開始與結束時間幾乎相同（例如 run `85c50892-…` 的 Gemini 503 實際卡 8.9 秒，Langfuse 顯示 1.0ms）。
+  - 新增 `telemetry.start_generation()` / `finish_generation()`，`_call_openai_compatible_api` 在送出 HTTP 前開始、成功或失敗時收尾一次；429／503 重試等待一併計入，與 Neon `agent_llm_calls.latency_ms` 一致。舊的 run 不受影響。
+  - 移除已無呼叫端的 `telemetry.record_generation()`（事後建立的 generation 無法反映耗時）。
+
 ### Removed
 - **移除已停用的 GitLab CI (`.gitlab-ci.yml`)**：CI 統一為 GitHub Actions (`.github/workflows/ci.yml`)。AGENTS.md、README、`docs/ARCHITECTURE.md`、`docs/OBSERVABILITY_DESIGN_SYSTEM.md`、技術棧圖 (`docs/assets/production_ai_agent_stack.*`)、`scripts/run_eval.py` 輸出文字、測試 docstring 與儀表板模板 (`src/eval/templates/river_dashboard.html`) 中的 GitLab 字樣改為 GitHub Actions，並重新生成 `public/index.html`（Playwright 實機驗收：0 console errors、模式切換與 trace 點選正常）。`docs/ARCHITECTURE.md` 移除與實際不符的「GitLab Secret Detection」描述。
   - GitLab CI 有、GitHub Actions 尚未涵蓋（待決定）：`deploy-cloud-run` 自動／手動部署 job（目前改以 `scripts/deploy_cloud_run.sh` 手動部署）、PR／非 main 分支的 4-Tier eval gate、pytest 覆蓋率與 JUnit 報告。

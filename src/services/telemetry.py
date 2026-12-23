@@ -328,57 +328,78 @@ class TelemetryManager:
         except Exception as e:
             logger.debug("Error exiting Langfuse propagate_attributes context: %s", e)
 
-    def record_generation(
+    @staticmethod
+    def _usage_details(usage: Optional[dict[str, int]]) -> Optional[dict[str, int]]:
+        """Map our usage dict to Langfuse 5.x usage_details."""
+        if not usage:
+            return None
+        return {
+            "input": usage.get("input", 0),
+            "output": usage.get("output", 0),
+            "total": usage.get("total", 0),
+        }
+
+    def start_generation(
         self,
         name: str,
         model: str,
         prompt: Any,
-        completion: Any,
         model_parameters: Optional[dict[str, Any]] = None,
+    ) -> Any:
+        """Starts a generation BEFORE the LLM call so Langfuse records the call's real duration.
+
+        Langfuse 5.x ``start_observation`` 不能指定開始時間，若等呼叫結束才建立 generation，開始與結束
+        時間幾乎相同 (約 1ms)。改為呼叫前建立、呼叫後以 ``finish_generation`` 補上輸出並結束。
+        Langfuse 關閉或發生錯誤時回傳 NoOpSpan。Langfuse 只收 prompt 摘要；完整內容寫入 Neon ``agent_llm_calls``。
+        """
+        client = self._get_client()
+        if not client:
+            return NoOpSpan(name)
+
+        try:
+            parent = self._current_parent()
+            factory = parent if parent is not None else client
+            return factory.start_observation(
+                name=name,
+                as_type="generation",
+                model=model,
+                input=summarize_messages(prompt),
+                model_parameters=model_parameters or {},
+            )
+        except Exception as e:
+            logger.warning("Error starting Langfuse generation: %s", e, exc_info=False)
+            return NoOpSpan(name)
+
+    def finish_generation(
+        self,
+        generation: Any,
+        completion: Any,
         usage: Optional[dict[str, int]] = None,
         level: str = "DEFAULT",
         status_message: Optional[str] = None,
         latency_ms: Optional[float] = None,
     ) -> None:
-        """Records a model generation under the current span/trace.
-
-        Langfuse 只收 prompt / completion 摘要；完整內容寫入 Neon ``agent_llm_calls`` (以 run_id 對應)。
-        """
-        client = self._get_client()
-        if not client:
+        """Adds the completion summary, usage and level to a generation from ``start_generation`` and ends it."""
+        if not _is_real(generation):
             return
 
         try:
             metadata: dict[str, Any] = {}
             if latency_ms is not None:
                 metadata["latency_ms"] = latency_ms
-
-            # Map usage dict to Langfuse 5.x usage_details
-            usage_details: Optional[dict[str, int]] = None
-            if usage:
-                usage_details = {
-                    "input": usage.get("input", 0),
-                    "output": usage.get("output", 0),
-                    "total": usage.get("total", 0),
-                }
-
-            parent = self._current_parent()
-            factory = parent if parent is not None else client
-            gen = factory.start_observation(
-                name=name,
-                as_type="generation",
-                model=model,
-                input=summarize_messages(prompt),
+            generation.update(
                 output=summarize_text(completion),
-                model_parameters=model_parameters or {},
-                usage_details=usage_details,
-                level=level,  # type: ignore[arg-type]
+                usage_details=self._usage_details(usage),
+                level=level,
                 status_message=status_message,
                 metadata=metadata,
             )
-            gen.end()
         except Exception as e:
-            logger.warning("Error recording Langfuse generation: %s", e, exc_info=False)
+            logger.warning("Error updating Langfuse generation: %s", e, exc_info=False)
+        try:
+            generation.end()
+        except Exception as e:
+            logger.warning("Error ending Langfuse generation: %s", e, exc_info=False)
 
     def flush(self) -> None:
         """Flushes buffered events before application shutdown."""
