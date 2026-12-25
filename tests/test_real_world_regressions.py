@@ -4624,3 +4624,54 @@ async def test_case_63_httpx_request_log_does_not_leak_telegram_bot_token(caplog
     assert logging.getLogger("httpx").level >= logging.WARNING
     assert logging.getLogger("httpcore").level >= logging.WARNING
     assert fake_token not in caplog.text
+
+
+# ==============================================================================
+# Case 64: /api/admin/archive 未驗證即可刪除 Neon 熱層資料 (issue #9)
+# ==============================================================================
+@pytest.mark.parametrize(
+    ("server_secret", "headers", "expected_status"),
+    [
+        ("s3cret-admin", {}, 403),  # 沒帶密鑰
+        ("s3cret-admin", {"X-Admin-Secret": "wrong"}, 403),  # 密鑰錯誤
+        ("", {"X-Admin-Secret": ""}, 503),  # 伺服器沒設定：一律拒絕 (fail closed)
+        ("", {}, 503),
+    ],
+)
+def test_case_64_admin_archive_rejects_unauthenticated_requests(
+    monkeypatch: pytest.MonkeyPatch, server_secret: str, headers: dict[str, str], expected_status: int
+) -> None:
+    """Regression: /api/admin/archive 必須驗證 X-Admin-Secret，否則任何人都能刪除 Neon 熱層資料。
+
+    真實案例：Cloud Run 允許未驗證存取，`POST /api/admin/archive?days=0` 不需任何憑證就能匯出並刪除
+    agent_runs / agent_steps / agent_llm_calls。GCS bucket 建好後，防刪鎖也不再擋下刪除。
+    防禦：比對 ADMIN_API_SECRET 與 X-Admin-Secret header；沒設定 ADMIN_API_SECRET 時一律拒絕，且不呼叫 archiver。
+    """
+    from fastapi.testclient import TestClient
+    from src.config import settings
+    from src.main import app
+    from src.services.cold_storage import ColdStorageArchiver
+
+    monkeypatch.setattr(settings, "ADMIN_API_SECRET", server_secret)
+    with patch.object(ColdStorageArchiver, "archive_traces", new_callable=AsyncMock) as mock_archive:
+        resp = TestClient(app).post("/api/admin/archive?days=0", headers=headers)
+
+    assert resp.status_code == expected_status
+    mock_archive.assert_not_called()
+
+
+def test_case_64_admin_archive_runs_with_correct_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """帶正確的 X-Admin-Secret 時才執行歸檔，並把參數原樣傳給 archiver。"""
+    from fastapi.testclient import TestClient
+    from src.config import settings
+    from src.main import app
+    from src.services.cold_storage import ColdStorageArchiver
+
+    monkeypatch.setattr(settings, "ADMIN_API_SECRET", "s3cret-admin")
+    with patch.object(
+        ColdStorageArchiver, "archive_traces", new_callable=AsyncMock, return_value={"status": "skipped"}
+    ) as mock_archive:
+        resp = TestClient(app).post("/api/admin/archive?days=14", headers={"X-Admin-Secret": "s3cret-admin"})
+
+    assert resp.status_code == 200
+    mock_archive.assert_awaited_once_with(retention_days=14, delete_after_archive=True)

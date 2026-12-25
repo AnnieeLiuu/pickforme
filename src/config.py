@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     TELEGRAM_ALLOWED_USER_ID: int = 0
     TELEGRAM_WEBHOOK_SECRET: str = ""
 
+    # Admin API (/api/admin/*)：請求需帶 X-Admin-Secret header；留空即停用 admin 端點 (fail closed)
+    ADMIN_API_SECRET: str = ""
+
     # External APIs
     GOOGLE_PLACES_API_KEY: str = ""
     GEMINI_API_KEY: str = ""

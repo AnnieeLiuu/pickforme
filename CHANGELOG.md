@@ -7,6 +7,10 @@
 ## [Unreleased]
 
 ### Security
+- **`/api/admin/archive` 沒有驗證 (`src/main.py`, `src/config.py`)**，issue #9：
+  - Cloud Run 允許未驗證存取，任何人都能 `POST /api/admin/archive?days=0` 匯出並刪除 Neon 熱層資料；GCS bucket 建好後，防刪鎖也不再擋下刪除。
+  - 新增 `ADMIN_API_SECRET`，請求須帶 `X-Admin-Secret` header（`hmac.compare_digest` 比對）；未設定時回 503 一律拒絕。密鑰放 header 而非網址參數，避免寫進 Cloud Run 請求 log。
+  - 回歸測試：`tests/test_real_world_regressions.py` Case 64；同步更新 `tests/test_cold_storage.py`、`.env.example`、`docs/ARCHITECTURE.md`。
 - **Telegram bot token 被明文寫進 log (`src/services/diagnostics.py`, `src/main.py`, `src/worker/prewarm.py`)**，issue #7：
   - `logging.basicConfig(level=INFO)` 讓 httpx 記錄每個請求的完整網址，Telegram Bot API 網址帶 bot token，因此每次發訊息都在 Cloud Run log 留下明文 token；`/internal/diagnostics/logs?min_level=INFO` 也讀得到。
   - 新增 `quiet_http_client_loggers()`，在 `src/main.py` 與 prewarm worker 單獨執行時把 `httpx` / `httpcore` logger 調到 WARNING。HTTP 錯誤仍由呼叫端自己的 logger 記錄。

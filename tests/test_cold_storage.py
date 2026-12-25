@@ -344,7 +344,10 @@ async def test_archive_keeps_safety_lock_when_only_llm_calls_upload_fails(tmp_pa
     assert not any("DELETE FROM agent_runs" in q for q in executed_queries)
 
 
-def test_api_admin_archive_endpoint():
+def test_api_admin_archive_endpoint(monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_API_SECRET", "test-admin-secret")
     client = TestClient(app)
     mock_res = {
         "status": "skipped",
@@ -356,7 +359,7 @@ def test_api_admin_archive_endpoint():
     }
 
     with patch.object(ColdStorageArchiver, "archive_traces", new_callable=AsyncMock, return_value=mock_res):
-        resp = client.post("/api/admin/archive?days=14&keep_hot=false")
+        resp = client.post("/api/admin/archive?days=14&keep_hot=false", headers={"X-Admin-Secret": "test-admin-secret"})
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "skipped"
