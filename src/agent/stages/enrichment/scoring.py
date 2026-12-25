@@ -213,6 +213,18 @@ def apply_deterministic_constraints(
     return stores
 
 
+def _branch_suffix_len(store: dict[str, Any]) -> int:
+    """Google 店名 (name) 與 Tabelog 店名 (name_ja) 去掉空白後的共同結尾長度，用來判斷是不是同一家分店。"""
+    google_name = re.sub(r"\s+", "", str(store.get("name") or ""))
+    tabelog_name = re.sub(r"\s+", "", str(store.get("name_ja") or ""))
+    length = 0
+    for a, b in zip(reversed(google_name), reversed(tabelog_name)):
+        if a != b:
+            break
+        length += 1
+    return length
+
+
 def rank_and_select_top_stores(
     stores: list[dict[str, Any]],
     top_k: int = 3,
@@ -222,6 +234,18 @@ def rank_and_select_top_stores(
         return []
 
     ranked = sorted(stores, key=calculate_foodie_score, reverse=True)
+
+    # 同一 tabelog_url 有多筆 Google 資料時 (例如同品牌兩家分店都對到同一頁)，留下 Google 店名與
+    # Tabelog 店名共同結尾最長的那筆，地址與距離才會是那家分店的 (issue #11)；一樣長時維持分數順序
+    best_for_url: dict[str, dict[str, Any]] = {}
+    for s in ranked:
+        t_url = s.get("tabelog_url")
+        if not t_url:
+            continue
+        current = best_for_url.get(t_url)
+        if current is None or _branch_suffix_len(s) > _branch_suffix_len(current):
+            best_for_url[t_url] = s
+    ranked = [s for s in ranked if not s.get("tabelog_url") or best_for_url[s["tabelog_url"]] is s]
 
     deduped: list[dict[str, Any]] = []
     seen_tabelog_urls: set[str] = set()
