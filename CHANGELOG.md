@@ -7,6 +7,10 @@
 ## [Unreleased]
 
 ### Changed
+- **開發流程依改動大小分級，細節拆到 `docs/WORKFLOW.md`**，issue #15：
+  - 小改動只需簡短 issue 與 PR；中改動在 issue 內寫計畫；只有大改動（架構、schema、新功能）才寫 `docs/plans/` 計畫並請 subagent 審查。Playwright 驗收只在儀表板有改時才做。
+  - 新增「避免鑽牛角尖」原則：先評估多常發生 × 多嚴重，罕見情況只記錄；調查設時間上限；修到觀察到的錯就停。
+  - `AGENTS.md` 的流程規範縮成摘要（96 → 66 行），並把失效的 OneDrive 本機路徑連結改成相對路徑。
 - **Stage 1 意圖解析與料理指南改用預設主模型 Groq，不再先打 Gemini (`src/agent/stages/intent.py`, `src/services/cuisine_guide.py`)**，issue #6，計畫見 `docs/plans/2026-12-25-intent-route-groq-plan.md`：
   - `gemini-3.8-flash` 持續回 503，12/21 起 0 次成功；指定 Gemini 讓每個請求多等 9–36 秒才切到 `qwen/qwen3.8-27b`（1.2 秒完成）。
   - 移除三處 `preferred_provider="gemini"` 與呼叫端的 `except TypeError` 重呼叫。備援鏈（Qwen → Gemini → 其他 Groq 模型 → Ollama）不變。
