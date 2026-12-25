@@ -452,17 +452,11 @@ class LocalSpecialtyGuideService:
                     {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_prompt},
                 ]
-                try:
-                    data, _, _ = await client_to_use.call_structured_json(
-                        messages=guide_msgs,
-                        schema=AreaSpecialtyGuide,
-                        preferred_provider="gemini",
-                    )
-                except TypeError:
-                    data, _, _ = await client_to_use.call_structured_json(
-                        messages=guide_msgs,
-                        schema=AreaSpecialtyGuide,
-                    )
+                # 使用預設主模型 (Groq)，不再指定 Gemini (issue #6)
+                data, _, _ = await client_to_use.call_structured_json(
+                    messages=guide_msgs,
+                    schema=AreaSpecialtyGuide,
+                )
 
                 if isinstance(data, dict) and data.get("specialties") and len(data["specialties"]) == 3:
                     data["category"] = category
@@ -531,17 +525,11 @@ class LocalSpecialtyGuideService:
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt},
             ]
-            try:
-                data, _, _ = await client_to_use.call_structured_json(
-                    messages=guide_msgs,
-                    schema=AreaSpecialtyGuide,
-                    preferred_provider="gemini",
-                )
-            except TypeError:
-                data, _, _ = await client_to_use.call_structured_json(
-                    messages=guide_msgs,
-                    schema=AreaSpecialtyGuide,
-                )
+            # 使用預設主模型 (Groq)，不再指定 Gemini (issue #6)
+            data, _, _ = await client_to_use.call_structured_json(
+                messages=guide_msgs,
+                schema=AreaSpecialtyGuide,
+            )
             if isinstance(data, dict) and data.get("specialties") and len(data["specialties"]) == 3:
                 data["category"] = category
                 data["source_tier"] = "grounding"

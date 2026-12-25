@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### Changed
+- **Stage 1 意圖解析與料理指南改用預設主模型 Groq，不再先打 Gemini (`src/agent/stages/intent.py`, `src/services/cuisine_guide.py`)**，issue #6，計畫見 `docs/plans/2026-12-25-intent-route-groq-plan.md`：
+  - `gemini-3.8-flash` 持續回 503，12/21 起 0 次成功；指定 Gemini 讓每個請求多等 9–36 秒才切到 `qwen/qwen3.8-27b`（1.2 秒完成）。
+  - 移除三處 `preferred_provider="gemini"` 與呼叫端的 `except TypeError` 重呼叫。備援鏈（Qwen → Gemini → 其他 Groq 模型 → Ollama）不變。
+  - 取捨：Gemini 恢復後也不會拿到它的台灣繁中翻譯品質（例如「烏龍麵 → うどん」）。回歸測試：Case 59.1 改寫。
+
 ### Security
 - **`/api/admin/archive` 沒有驗證 (`src/main.py`, `src/config.py`)**，issue #9：
   - Cloud Run 允許未驗證存取，任何人都能 `POST /api/admin/archive?days=0` 匯出並刪除 Neon 熱層資料；GCS bucket 建好後，防刪鎖也不再擋下刪除。

@@ -227,12 +227,8 @@ async def execute_state_1_intent(
         messages.append({"role": "user", "content": user_message})
 
         t0 = time.time()
-        try:
-            parsed_raw, model, tokens = await fsm.llm_client.call_structured_json(
-                messages, schema=IntentOutput, preferred_provider="gemini"
-            )
-        except TypeError:
-            parsed_raw, model, tokens = await fsm.llm_client.call_structured_json(messages, schema=IntentOutput)
+        # 使用預設主模型 (Groq)：gemini-3.8-flash 持續回 503，指定 Gemini 會讓每個請求多等 9–36 秒 (issue #6)
+        parsed_raw, model, tokens = await fsm.llm_client.call_structured_json(messages, schema=IntentOutput)
         parsed = dict(parsed_raw)
         latency = int((time.time() - t0) * 1000)
 
