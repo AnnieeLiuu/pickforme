@@ -35,6 +35,7 @@
     - `effective_provider = (preferred_provider or getattr(settings, "LLM_PRIMARY_PROVIDER", "groq")).lower()`
     - When `effective_provider == "gemini"`, `call_text` routes `Gemini ➡️ Groq ➡️ Ollama`.
     - When ` preferred_provider` is omitted (`None`), `call_text` uses `settings.LLM_PRIMARY_PROVIDER` (`"groq"` by default), preserving 100% of existing behavior and tests.
+  > **Superseded 2026-12-25**: Stage 1 and the cuisine guide now use the default provider (Groq) because `gemini-3.8-flash` kept returning 503. See `docs/plans/2026-12-25-intent-route-groq-plan.md`.
 - **Target Scenarios Routed to `preferred_provider="gemini"`**:
   1. **Scenario 1 — Stage 1 Intent & Keyword Extraction** (`src/agent/stages/intent.py: execute_state_1_intent`):
      Call `fsm.llm_client.call_structured_json(messages, schema=IntentOutput, preferred_provider="gemini")` (with signature inspection / `TypeError` fallback so custom test monkeypatches with 2-arg `fake_call_structured_json(messages, schema=...)` continue to work seamlessly).

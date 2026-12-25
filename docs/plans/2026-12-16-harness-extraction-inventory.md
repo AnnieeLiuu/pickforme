@@ -60,6 +60,8 @@
 - `primary == "ollama"`：`ollama → gemini → groq`
 - 其他（含 `"gemini"`）：`gemini → groq → ollama`
 
+> **2026-12-25 更新**：這些呼叫點已改用預設主模型（Groq），不再寫死 Gemini，見 `docs/plans/2026-12-25-intent-route-groq-plan.md`。
+
 **依任務選模型**：目前不是 registry，而是呼叫端寫死 `preferred_provider="gemini"`：
 - `src/agent/stages/intent.py:231-232`（Stage 1 意圖解析）
 - `src/services/cuisine_guide.py:459`、`:538`（在地名物攻略 cache miss）

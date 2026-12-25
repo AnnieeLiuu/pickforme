@@ -4193,14 +4193,14 @@ async def test_case_56_connoisseur_oyakodon_theme_alignment_and_specialty_scorin
 # Case 59: Task-Specific Gemini Routing, Non-F&B Guard, Subpage Prefix & Raw-Cuisine Rescue
 # ==============================================================================
 @pytest.mark.asyncio
-async def test_case_59_task_specific_gemini_routing_and_503_retry():
-    """Case 59.1: Stage 1 與 Cuisine Guide 任務級路由至 Gemini，其餘維持 Groq，並支援 503 退避重試
+async def test_case_59_stage1_and_cuisine_guide_use_default_groq_provider():
+    """Case 59.1: Stage 1 意圖解析與 Cuisine Guide 改用預設主模型 (Groq)，不再指定 Gemini (issue #6)
 
     [真實線上異常]
-    - 預設 LLM_PRIMARY_PROVIDER="groq" 時，qwen/qwen3.8-27b 缺乏台灣繁中「烏龍麵 ➔ うどん」詞彙映射。
-    - 透過 preferred_provider="gemini" 僅針對 Stage 1 (意圖解析) 與 Cuisine Guide (Cache Miss)
-      優先使用 Gemini，其餘高 Token 場景 (Stage 4 合成、Entity Resolver 等) 維持 Groq。
-    - 遇暫時性 HTTP 503 高負載尖峰時自動退避 1 次再 Failover。
+    - 11/20 曾讓 Stage 1 與 Cuisine Guide 指定 preferred_provider="gemini"，以取得台灣繁中「烏龍麵 ➔ うどん」翻譯品質。
+    - 但 gemini-3.8-flash 持續回 503 (high demand)：run 85c50892 等 8.9 秒、47208239 等 16.5 秒、
+      ecb6b3eb 等 35.8 秒才切到 qwen/qwen3.8-27b，而 Qwen 1.2 秒就完成。12/21 起 Gemini 0 次成功。
+    - 防禦：兩處都不帶 preferred_provider，走 settings.LLM_PRIMARY_PROVIDER (groq)；Groq 失敗時仍會備援到 Gemini。
     """
     from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -4219,9 +4219,18 @@ async def test_case_59_task_specific_gemini_routing_and_503_retry():
             40,
         )
 
+    groq_fails = False
+
     async def fake_groq(messages, errors, response_format=None, models=None):
         call_order.append("groq")
-        return '{"intent": "search"}', "qwen/qwen3.8-27b", 40
+        if groq_fails:
+            errors.append("groq down")
+            return None
+        return (
+            '{"intent": "search", "location": "日本橋人形町", "cuisine": "烏龍麵", "search_keyword_ja": "うどん"}',
+            "qwen/qwen3.8-27b",
+            40,
+        )
 
     with (
         patch("src.config.settings.LLM_PRIMARY_PROVIDER", "groq"),
@@ -4232,7 +4241,7 @@ async def test_case_59_task_specific_gemini_routing_and_503_retry():
         await client.call_text([{"role": "user", "content": "hi"}])
         assert call_order == ["groq"]
 
-        # 2. 指定 preferred_provider="gemini" (Stage 1) 優先走 Gemini
+        # 2. Stage 1 意圖解析走預設主模型 Groq，不先打 Gemini
         call_order.clear()
         mock_fsm = MagicMock()
         mock_fsm.llm_client = client
@@ -4240,10 +4249,17 @@ async def test_case_59_task_specific_gemini_routing_and_503_retry():
         mock_fsm.session_repo = MagicMock()
         mock_fsm.trace_logger = MagicMock(log_step=AsyncMock())
         res = await execute_state_1_intent(mock_fsm, "日本橋人形町 烏龍麵", None, None)
-        assert call_order == ["gemini"]
+        assert call_order == ["groq"]
         assert res["search_keyword_ja"] == "うどん"
 
-        # 3. Cuisine Guide Grounding 合成優先走 Gemini
+        # 3. Groq 失敗時仍備援到 Gemini (備援鏈不變)
+        call_order.clear()
+        groq_fails = True
+        await client.call_text([{"role": "user", "content": "hi"}])
+        assert call_order == ["groq", "gemini"]
+        groq_fails = False
+
+        # 4. Cuisine Guide Grounding 合成不指定 provider (走預設主模型)
         svc = LocalSpecialtyGuideService(guide_repo=None)
         with (
             patch.object(
@@ -4294,7 +4310,7 @@ async def test_case_59_task_specific_gemini_routing_and_503_retry():
             ) as spy_json,
         ):
             await svc._fetch_and_synthesize_via_grounding("高松", category="food", llm_client=client)
-            assert spy_json.call_args.kwargs.get("preferred_provider") == "gemini"
+            assert "preferred_provider" not in spy_json.call_args.kwargs
 
 
 @pytest.mark.asyncio
