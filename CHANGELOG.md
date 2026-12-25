@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### Security
+- **Telegram bot token 被明文寫進 log (`src/services/diagnostics.py`, `src/main.py`, `src/worker/prewarm.py`)**，issue #7：
+  - `logging.basicConfig(level=INFO)` 讓 httpx 記錄每個請求的完整網址，Telegram Bot API 網址帶 bot token，因此每次發訊息都在 Cloud Run log 留下明文 token；`/internal/diagnostics/logs?min_level=INFO` 也讀得到。
+  - 新增 `quiet_http_client_loggers()`，在 `src/main.py` 與 prewarm worker 單獨執行時把 `httpx` / `httpcore` logger 調到 WARNING。HTTP 錯誤仍由呼叫端自己的 logger 記錄。
+  - 回歸測試：`tests/test_real_world_regressions.py` Case 63。
+  - 舊 log 已含 token，需要另外到 BotFather 換新 token 並更新 Cloud Run 的 `TELEGRAM_BOT_TOKEN`。
+
 ### Fixed
 - **Langfuse generation 耗時只顯示約 1ms (`src/services/telemetry.py`, `src/agent/llm_client.py`, `tests/test_langfuse_telemetry.py`)**，計畫見 `docs/plans/2026-12-22-langfuse-generation-timing-plan.md`：
   - 原本在 LLM 呼叫結束後才建立並結束 generation，開始與結束時間幾乎相同（例如 run `85c50892-…` 的 Gemini 503 實際卡 8.9 秒，Langfuse 顯示 1.0ms）。

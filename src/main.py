@@ -13,13 +13,15 @@ from fastapi.responses import HTMLResponse
 from src.bot.webhook import router as telegram_router
 from src.config import settings
 from src.db.connection import close_db_pool, get_db_pool
-from src.services.diagnostics import log_buffer
+from src.services.diagnostics import log_buffer, quiet_http_client_loggers
 from src.services.telemetry import telemetry
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+# Telegram Bot API 網址帶 bot token：httpx 的 INFO 請求紀錄不可寫進 log (issue #7)
+quiet_http_client_loggers()
 # 掛載記憶體日誌緩衝區至根 logger
 logging.getLogger().addHandler(log_buffer)
 logger = logging.getLogger(__name__)
