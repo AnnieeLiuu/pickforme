@@ -324,6 +324,10 @@ flowchart TD
   - 於系統指標與 Telegram `@debug` 指令中整合「護欄對齊狀態」掃描，隨時可一鍵秒級檢核。
 - **安全內部日誌診斷端點 (`/internal/diagnostics/logs`)**：
   - 以 `InMemoryLogBuffer` 環狀佇列攔截最新 WARNING 與 ERROR 日誌，結合 `TELEGRAM_WEBHOOK_SECRET` 密鑰授權，提供免 GCP Key 的即時容器除錯能力 (`scripts/fetch_live_logs.py`)。
+  - `httpx` / `httpcore` logger 固定為 WARNING (`quiet_http_client_loggers()`)：Telegram Bot API 網址帶 bot token，請求網址不可寫進 log。
+- **Admin 歸檔端點 (`POST /api/admin/archive`)**：
+  - 手動觸發冷儲存歸檔，會從 Neon 刪除已歸檔的熱層資料。請求須在 `X-Admin-Secret` header 帶上 `ADMIN_API_SECRET`（以 `hmac.compare_digest` 比對）；未設定 `ADMIN_API_SECRET` 時回 503 一律拒絕。密鑰不放網址參數，因為 Cloud Run 請求 log 會記下完整網址。
+  - 自動歸檔由 bot 內部直接呼叫 `ColdStorageArchiver`，不經過此端點。
 
 ### F. 工程維護品質與軟體最佳實踐 (Engineering & Maintainability Practices)
 - **品質防線與 CI 守門 (Code Quality Gates)**：

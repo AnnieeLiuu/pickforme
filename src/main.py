@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -7,7 +8,7 @@ from typing import Any, AsyncGenerator, Optional
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 
 from src.bot.webhook import router as telegram_router
@@ -73,12 +74,28 @@ async def health_check() -> dict[str, str]:
     return {"status": "ok", "environment": settings.ENVIRONMENT}
 
 
+def require_admin_secret(provided: Optional[str]) -> None:
+    """驗證 admin 端點的 X-Admin-Secret header (issue #9)。
+
+    未設定 ADMIN_API_SECRET 時一律拒絕 (fail closed)。密鑰放 header 而非網址參數，
+    因為 Cloud Run 請求 log 會記下完整網址。
+    """
+    expected = settings.ADMIN_API_SECRET
+    if not expected:
+        raise HTTPException(status_code=503, detail="Admin API is disabled: ADMIN_API_SECRET is not configured")
+    if not provided or not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=403, detail="Forbidden: Invalid admin secret")
+
+
 @app.post("/api/admin/archive")
 async def trigger_archive(
     days: int = 14,
     keep_hot: bool = False,
+    x_admin_secret: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    """手動或雲端排程 (GCP Cloud Scheduler) 觸發冷儲存歸檔"""
+    """手動或雲端排程 (GCP Cloud Scheduler) 觸發冷儲存歸檔 (需 X-Admin-Secret header)"""
+    require_admin_secret(x_admin_secret)
+
     from src.services.cold_storage import ColdStorageArchiver
 
     archiver = ColdStorageArchiver()
