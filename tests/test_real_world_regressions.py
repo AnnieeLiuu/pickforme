@@ -4691,3 +4691,75 @@ def test_case_64_admin_archive_runs_with_correct_secret(monkeypatch: pytest.Monk
 
     assert resp.status_code == 200
     mock_archive.assert_awaited_once_with(retention_days=14, delete_after_archive=True)
+
+
+# ==============================================================================
+# Case 65: 同品牌兩家分店對到同一個 Tabelog 頁面，卡片顯示另一家分店的地址 (issue #11)
+# ==============================================================================
+def test_case_65_dedupe_keeps_google_place_matching_tabelog_branch_name() -> None:
+    """Regression: 多筆 Google 資料對到同一個 tabelog_url 時，要留下店名結尾與 Tabelog 分店名一致的那筆。
+
+    真實案例 run 85c50892-b445-4b7f-8b6b-3b2a3a2b22e0「仙台車站 牛舌」：Google 的「たんや善治郎」(本店，
+    022-723-1877，260m) 與「たんや善治郎 仙台駅牛たん通り店」(022-722-5081) 都對到 Tabelog 4010191
+    「たんや 善治郎牛たん通り店」。去重只看分數，留下本店的地址與距離，配上牛たん通り店的店名，使用者會走錯店。
+    防禦：同一 tabelog_url 的多筆中，優先留 Google 店名與 Tabelog 店名共同結尾最長的那筆；比不出來才照分數。
+    """
+    from src.agent.stages.enrichment.scoring import rank_and_select_top_stores
+
+    tabelog_url = "https://tabelog.com/miyagi/A0401/A040101/4010191/"
+    common = {
+        "tabelog_url": tabelog_url,
+        "name_ja": "たんや 善治郎牛たん通り店",
+        "tabelog_rating": 3.6,
+        "rating": 4.4,
+        "review_count": 500,
+    }
+    main_store = {
+        **common,
+        "name": "たんや善治郎",
+        "phone": "022-723-1877",
+        "address": "宮城県仙台市青葉区中央１丁目８−３８ ３Ｆ",
+        "distance_meters": 260,
+    }
+    station_branch = {
+        **common,
+        "name": "たんや善治郎 仙台駅牛たん通り店",
+        "phone": "022-722-5081",
+        "address": "宮城県仙台市青葉区中央１丁目１−１ 仙台駅 3F",
+        "distance_meters": 900,  # 刻意比本店遠、分數較低：店名結尾規則必須優先於分數
+    }
+    other = {
+        "tabelog_url": "https://tabelog.com/miyagi/A0401/A040102/4027648/",
+        "name_ja": "牛たん料理 閣 初恋通り店",
+        "name": "牛たん料理 閣 初恋通り店",
+        "tabelog_rating": 3.62,
+        "rating": 4.3,
+        "distance_meters": 400,
+    }
+
+    top = rank_and_select_top_stores([main_store, station_branch, other], top_k=3)
+
+    zenjiro = [s for s in top if s.get("tabelog_url") == tabelog_url]
+    assert len(zenjiro) == 1
+    assert zenjiro[0]["phone"] == "022-722-5081"
+    assert "１−１" in zenjiro[0]["address"]
+    assert any(s.get("name_ja") == "牛たん料理 閣 初恋通り店" for s in top)
+
+
+def test_case_65_dedupe_falls_back_to_score_when_names_do_not_differ() -> None:
+    """兩筆 Google 店名與 Tabelog 店名的共同結尾一樣長時，維持原本行為：留分數高的那筆。"""
+    from src.agent.stages.enrichment.scoring import rank_and_select_top_stores
+
+    base = {
+        "tabelog_url": "https://tabelog.com/tokyo/x/1/",
+        "name_ja": "麺屋 一燈",
+        "tabelog_rating": 3.8,
+        "rating": 4.2,
+    }
+    near = {**base, "name": "麺屋一燈", "phone": "03-1111-1111", "distance_meters": 100}
+    far = {**base, "name": "麺屋 一燈", "phone": "03-2222-2222", "distance_meters": 1500}
+
+    top = rank_and_select_top_stores([far, near], top_k=3)
+
+    assert len(top) == 1
+    assert top[0]["phone"] == "03-1111-1111"

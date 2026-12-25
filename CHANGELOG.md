@@ -24,6 +24,10 @@
   - 舊 log 已含 token，需要另外到 BotFather 換新 token 並更新 Cloud Run 的 `TELEGRAM_BOT_TOKEN`。
 
 ### Fixed
+- **同品牌兩家分店對到同一個 Tabelog 頁面時，卡片顯示另一家分店的地址 (`src/agent/stages/enrichment/scoring.py`)**，issue #11：
+  - run `85c50892-…` 中「たんや善治郎」(本店) 與「たんや善治郎 仙台駅牛たん通り店」都對到 Tabelog「たんや 善治郎牛たん通り店」，去重只看分數，留下本店的地址與距離。
+  - `rank_and_select_top_stores()` 去重前，同一 `tabelog_url` 的多筆中優先留 Google 店名與 Tabelog 店名共同結尾最長的那筆；一樣長時維持分數順序。
+  - 未處理：比對階段本身的誤配（Tabelog 詳細頁常被擋，拿不到電話／地址核對）、Neon 已存錯的快取。回歸測試：Case 65。
 - **Langfuse generation 耗時只顯示約 1ms (`src/services/telemetry.py`, `src/agent/llm_client.py`, `tests/test_langfuse_telemetry.py`)**，計畫見 `docs/plans/2026-12-22-langfuse-generation-timing-plan.md`：
   - 原本在 LLM 呼叫結束後才建立並結束 generation，開始與結束時間幾乎相同（例如 run `85c50892-…` 的 Gemini 503 實際卡 8.9 秒，Langfuse 顯示 1.0ms）。
   - 新增 `telemetry.start_generation()` / `finish_generation()`，`_call_openai_compatible_api` 在送出 HTTP 前開始、成功或失敗時收尾一次；429／503 重試等待一併計入，與 Neon `agent_llm_calls.latency_ms` 一致。舊的 run 不受影響。
