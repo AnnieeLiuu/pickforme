@@ -241,5 +241,8 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+    from src.services.diagnostics import quiet_http_client_loggers
+
+    quiet_http_client_loggers()  # Telegram Bot API 網址帶 bot token，不可寫進 log (issue #7)
     worker = PrewarmWorker()
     asyncio.run(worker.run_loop())

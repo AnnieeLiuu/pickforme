@@ -52,3 +52,15 @@ class InMemoryLogBuffer(logging.Handler):
 
 # 全域單例
 log_buffer = InMemoryLogBuffer()
+
+# 會在 INFO 等級記錄完整請求網址的 HTTP 用戶端 logger。Telegram Bot API 網址帶 bot token，不可寫進 log。
+HTTP_CLIENT_LOGGERS = ("httpx", "httpcore")
+
+
+def quiet_http_client_loggers() -> None:
+    """把 HTTP 用戶端 logger 調到 WARNING，避免請求網址 (含 Telegram bot token) 明文寫進 log。
+
+    HTTP 錯誤仍由呼叫端自己的 logger 記錄 (例如 LLMClient 的 HTTP 錯誤訊息)，不受影響。
+    """
+    for name in HTTP_CLIENT_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)

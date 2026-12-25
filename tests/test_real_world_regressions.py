@@ -4591,3 +4591,36 @@ async def test_case_62_network_guard_blocks_and_records_every_outbound_access(ne
 
     # 刻意觸發的違規不應讓本測試在 teardown 失敗
     network_guard.violations.clear()
+
+
+# ==============================================================================
+# Case 63: Telegram bot token 經 httpx INFO 請求紀錄明文寫進 log (issue #7)
+# ==============================================================================
+@pytest.mark.asyncio
+async def test_case_63_httpx_request_log_does_not_leak_telegram_bot_token(caplog: pytest.LogCaptureFixture) -> None:
+    """Regression: httpx 的 INFO 請求紀錄不可進到 log（Telegram Bot API 網址帶 bot token）。
+
+    真實案例：Cloud Run log 每次 bot 發訊息都留下
+    `httpx - INFO - HTTP Request: POST https://api.telegram.org/bot<token>/sendMessage "HTTP/1.1 200 OK"`，
+    token 明文外洩給所有能讀 log 的人，`/internal/diagnostics/logs?min_level=INFO` 也讀得到。
+    根因：`logging.basicConfig(level=INFO)` 讓 httpx 的 INFO 請求紀錄全部輸出。
+    防禦：載入 `src.main` 時把 httpx / httpcore logger 調到 WARNING，請求網址不再寫進任何 handler。
+    """
+    import logging
+
+    import httpx
+    import src.main  # noqa: F401  載入時套用 logging 設定
+
+    fake_token = "123456789:FAKE-token-for-regression-test"
+    url = f"https://api.telegram.org/bot{fake_token}/sendMessage"
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"ok": True}))
+
+    with caplog.at_level(logging.DEBUG):
+        async with httpx.AsyncClient(transport=transport) as client:
+            resp = await client.post(url, json={"chat_id": 1, "text": "hi"})
+
+    assert resp.status_code == 200
+    # 檢查 logger 自身等級 (不看 effective level：caplog 結束後根 logger 已還原，會掩蓋沒設定的情況)
+    assert logging.getLogger("httpx").level >= logging.WARNING
+    assert logging.getLogger("httpcore").level >= logging.WARNING
+    assert fake_token not in caplog.text
