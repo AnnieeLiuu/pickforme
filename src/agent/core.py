@@ -45,10 +45,6 @@ class AgentEngine:
             return prompt_path.read_text(encoding="utf-8")
         return "你是一位日本美食特派員 PickForMe，請依據使用者地點與需求推薦美食。"
 
-    async def _is_ollama_online(self) -> bool:
-        """向 LLMClient 委託探測本機 Ollama 狀態"""
-        return await self.llm_client._is_ollama_online()
-
     async def _call_openai_compatible_api(
         self,
         url: str,

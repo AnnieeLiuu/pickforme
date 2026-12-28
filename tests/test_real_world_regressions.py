@@ -2804,12 +2804,18 @@ async def test_case_35_active_llm_models_and_structured_json_resilience():
     from src.agent.llm_client import GEMINI_PRIMARY_MODEL, GROQ_FALLBACK_MODELS, LLMClient
     from src.agent.schemas import IntentOutput
 
-    # 1. 禁止回退至已下線模型
-    decommissioned = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-2.5-32b", "gemini-2.0-flash"}
+    # 1. 禁止回退至已下線或長期 503 過載模型
+    decommissioned = {
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "qwen-2.5-32b",
+        "gemini-2.0-flash",
+        "gemini-3.8-flash",
+    }
     assert not (set(GROQ_FALLBACK_MODELS) & decommissioned)
     assert GEMINI_PRIMARY_MODEL not in decommissioned
     assert "qwen/qwen3.8-27b" in GROQ_FALLBACK_MODELS
-    assert GEMINI_PRIMARY_MODEL == "gemini-3.8-flash"
+    assert GEMINI_PRIMARY_MODEL == "gemini-3.5-flash-lite"
 
     # 2. call_structured_json 自動補齊 'json' 字眼防禦 Groq 400
     client = LLMClient()
@@ -3175,7 +3181,6 @@ async def test_case_44_llm_fallback_prioritizes_gemini_before_secondary_groq():
         patch.object(settings, "GROQ_MODELS", "qwen/qwen3.8-27b,openai/gpt-oss-120b"),
         patch.object(client, "_try_groq", side_effect=fake_try_groq),
         patch.object(client, "_try_gemini", side_effect=fake_try_gemini),
-        patch.object(client, "_try_ollama", AsyncMock(return_value=None)),
     ):
         text, model_used, _ = await client.call_text([{"role": "user", "content": "hi"}])
         assert text == "ok-gemini"
@@ -4513,7 +4518,6 @@ async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_
     # 2. 目前的全域 settings
     assert urlparse(settings.DATABASE_URL).hostname == "invalid.invalid"
     assert urlparse(settings.IDE_AGENT_BRIDGE_URL).hostname == "invalid.invalid"
-    assert settings.OLLAMA_ENABLED is False
     for name in secret_fields:
         assert getattr(settings, name) == "", name
     assert settings.model_dump() == Settings(_env_file=None).model_dump()
@@ -4526,7 +4530,6 @@ async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_
             + [
                 "DATABASE_URL=postgresql://u:p@sentinel-prod.example.com:5432/db",
                 "IDE_AGENT_BRIDGE_URL=http://127.0.0.1:8000/agent/diagnose",
-                "OLLAMA_ENABLED=true",
             ]
         ),
         encoding="utf-8",
@@ -4536,7 +4539,6 @@ async def test_case_61_test_settings_isolated_from_local_env_and_production(tmp_
         assert getattr(from_sentinel, name) == "", name
     assert urlparse(from_sentinel.DATABASE_URL).hostname == "invalid.invalid"
     assert urlparse(from_sentinel.IDE_AGENT_BRIDGE_URL).hostname == "invalid.invalid"
-    assert from_sentinel.OLLAMA_ENABLED is False
 
     # 4. 第二道防線：任何經由 get_db_pool 的連線都立即失敗
     pool = await db_connection.get_db_pool()

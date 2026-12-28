@@ -30,15 +30,10 @@ class Settings(BaseSettings):
     # IDE Agent Bridge (Option B)
     IDE_AGENT_BRIDGE_URL: str = "http://127.0.0.1:8000/agent/diagnose"
 
-    # LLM Provider Configuration ('groq' | 'ollama' | 'gemini')
-    LLM_PRIMARY_PROVIDER: str = "groq"
+    # LLM Provider Configuration ('gemini' | 'groq')
+    LLM_PRIMARY_PROVIDER: str = "gemini"
     GROQ_MODELS: str = "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b"
-    GEMINI_MODEL: str = "gemini-3.8-flash"
-
-    # Ollama Local LLM Configuration
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "qwen2.5:3b"
-    OLLAMA_ENABLED: bool = True
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # Langfuse Online Observability
     LANGFUSE_PUBLIC_KEY: str = ""
