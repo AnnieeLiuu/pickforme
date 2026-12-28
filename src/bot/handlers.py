@@ -148,6 +148,8 @@ class TelegramBotHandler:
 
         message = update_data.get("message") or update_data.get("edited_message")
         if not message:
+            event_keys = sorted(k for k in update_data.keys() if k != "update_id")
+            logger.info(f"Ignoring non-message Telegram update_id={update_id}, keys={event_keys}")
             return
 
         from_user = message.get("from", {})
@@ -155,6 +157,7 @@ class TelegramBotHandler:
         chat_id = message.get("chat", {}).get("id")
 
         if not chat_id:
+            logger.info(f"Ignoring Telegram update_id={update_id}: missing chat_id")
             return
 
         # 1. 白名單檢查
@@ -169,7 +172,9 @@ class TelegramBotHandler:
         if location:
             lat = float(location.get("latitude", 0.0))
             lng = float(location.get("longitude", 0.0))
-            if not is_in_japan_bounds(lat, lng):
+            in_japan = is_in_japan_bounds(lat, lng)
+            logger.info(f"Handling location update_id={update_id}, chat_id={chat_id}, in_japan={in_japan}")
+            if not in_japan:
                 await self._send_telegram_message(
                     chat_id,
                     f"📍 收到您的定位資訊 (經緯度: {lat:.4f}, {lng:.4f})。\n\n"
@@ -189,6 +194,8 @@ class TelegramBotHandler:
         # 3. 處理文字問句 (Text Message)
         text = message.get("text", "").strip()
         if not text:
+            msg_keys = sorted(k for k in message.keys() if k not in ("message_id", "from", "chat", "date"))
+            logger.info(f"Ignoring non-text Telegram message update_id={update_id}, chat_id={chat_id}, keys={msg_keys}")
             return
 
         # 檢查是否有等待確認的縣級預熱選單 (Wide-Area Disambiguation Guardrail)
@@ -265,6 +272,7 @@ class TelegramBotHandler:
             await self.session_repo.update_working_memory(chat_id=chat_id, clear_pending_prewarm=True)
 
         if text.startswith("/start"):
+            logger.info(f"Handling command update_id={update_id}, chat_id={chat_id}, command=/start")
             await self._send_telegram_message(
                 chat_id,
                 "🍱 歡迎使用 **PickForMe 日本美食特派員**！\n\n"
@@ -273,6 +281,7 @@ class TelegramBotHandler:
             return
 
         if text.startswith("/status"):
+            logger.info(f"Handling command update_id={update_id}, chat_id={chat_id}, command=/status")
             gemini_status = "🟢 已設定" if settings.GEMINI_API_KEY else "🔴 未設定"
             groq_status = "🟢 已設定" if settings.GROQ_API_KEY else "🔴 未設定"
             google_status = "🟢 已設定" if settings.GOOGLE_PLACES_API_KEY else "🔴 未設定"
@@ -291,6 +300,7 @@ class TelegramBotHandler:
             return
 
         if text.startswith("/logs"):
+            logger.info(f"Handling command update_id={update_id}, chat_id={chat_id}, command=/logs")
             recent_run = await self.session_repo.get_latest_agent_run(chat_id)
             if not recent_run:
                 await self._send_telegram_message(chat_id, "ℹ️ 目前尚無 Agent 執行日誌紀錄。")
@@ -309,6 +319,7 @@ class TelegramBotHandler:
             return
 
         if text.startswith("/prewarm") or text.startswith("預熱"):
+            logger.info(f"Handling command update_id={update_id}, chat_id={chat_id}, command=/prewarm")
             area = ""
             if text.startswith("/prewarm"):
                 area = text[len("/prewarm") :].strip()
@@ -370,6 +381,7 @@ class TelegramBotHandler:
             return
 
         if text.startswith("/archive") or text.startswith("歸檔"):
+            logger.info(f"Handling command update_id={update_id}, chat_id={chat_id}, command=/archive")
             from pathlib import Path
 
             from src.services.cold_storage import ColdStorageArchiver
@@ -415,6 +427,7 @@ class TelegramBotHandler:
 
         lowered_text = text.lower()
         if any(k in lowered_text for k in ["/debug", "@debug", "debug", "排查", "除錯", "診斷"]):
+            logger.info(f"Handling command update_id={update_id}, chat_id={chat_id}, command=/debug")
             status_msg_id = await self._send_telegram_message(
                 chat_id, "🛠️ **PickForMe DevOps Subagent 正在為您進行排查與診斷...**"
             )
@@ -426,6 +439,7 @@ class TelegramBotHandler:
             return
 
         # 查詢對話歷史與位置記憶
+        logger.info(f"Dispatching text query update_id={update_id}, chat_id={chat_id}, text_len={len(text)}")
         user_location: Optional[tuple[float, float]] = None
         session = await self.session_repo.get_session(chat_id)
         if session and session.get("last_location_lat") and session.get("last_location_lng"):

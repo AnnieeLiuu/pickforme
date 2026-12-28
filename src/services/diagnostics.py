@@ -23,6 +23,7 @@ class InMemoryLogBuffer(logging.Handler):
                 "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
                 "level": record.levelname,
                 "logger": record.name,
+                "run_id": getattr(record, "run_id", None),
                 "message": record.getMessage(),
             }
             if record.exc_info:
@@ -64,3 +65,25 @@ def quiet_http_client_loggers() -> None:
     """
     for name in HTTP_CLIENT_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+class RunContextFilter(logging.Filter):
+    """將目前非同步請求的 run_id 注入每一筆 LogRecord，供 Cloud Run 與記憶體日誌關聯。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        from src.agent.trace import get_current_run_id
+
+        run_id = get_current_run_id()
+        record.run_id = str(run_id) if run_id else "-"
+        return True
+
+
+run_context_filter = RunContextFilter()
+
+
+def install_run_context_logging() -> None:
+    """將 RunContextFilter 掛載至根 logger 的所有 handler（冪等）。"""
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers:
+        if run_context_filter not in handler.filters:
+            handler.addFilter(run_context_filter)

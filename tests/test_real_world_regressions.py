@@ -4765,3 +4765,178 @@ def test_case_65_dedupe_falls_back_to_score_when_names_do_not_differ() -> None:
 
     assert len(top) == 1
     assert top[0]["phone"] == "03-1111-1111"
+
+
+# ==============================================================================
+# Case 66 (issue #19): 可觀測性 3 項缺口（total_tokens 累加、enrichment 淘汰原因、log run_id 與 webhook 事件）
+# ==============================================================================
+@pytest.mark.asyncio
+async def test_case_66_total_tokens_sums_all_buffered_llm_calls() -> None:
+    """Case 66.1 (issue #19): Neon agent_runs.total_tokens 必須累加同一 run 內所有 LLM 呼叫。
+
+    [真實線上異常]
+    - 一次查詢包含 Stage 1 (3,145 tokens) 與 Stage 4 (2,397 tokens)，合計 5,542 tokens，
+      但 pipeline 呼叫 finish_run(total_tokens=self._last_state_4_tokens) 導致只寫入 2,397。
+    - 防禦：finish_run 優先加總 state.llm_calls 中所有緩衝呼叫的 total_tokens。
+    """
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from src.agent.trace import AgentTraceLogger, finalize_current_run
+
+    fake_run_id = uuid4()
+    mock_repo = MagicMock()
+    mock_repo.create_agent_run = AsyncMock(return_value=fake_run_id)
+    mock_repo.update_agent_run = AsyncMock()
+    mock_repo.record_llm_calls = AsyncMock()
+
+    tl = AgentTraceLogger(trace_repo=mock_repo)
+    try:
+        await tl.start_run(chat_id=123, user_query="淺草 壽喜燒")
+        tl.buffer_llm_call(
+            model="gemini-3.5-flash-lite",
+            prompt=[{"role": "user", "content": "stage1"}],
+            completion='{"intent":"search"}',
+            total_tokens=3145,
+        )
+        tl.buffer_llm_call(
+            model="gemini-3.5-flash-lite",
+            prompt=[{"role": "user", "content": "stage4"}],
+            completion='{"intro":"ok"}',
+            total_tokens=2397,
+        )
+        # 即使呼叫端只傳最後一次 Stage 4 的 token 數，finish_run 仍須寫入總和 5542
+        await tl.finish_run(status="completed", model_used="gemini-3.5-flash-lite", total_tokens=2397)
+    finally:
+        await finalize_current_run()
+
+    mock_repo.update_agent_run.assert_awaited_once()
+    kwargs = mock_repo.update_agent_run.call_args.kwargs
+    assert kwargs["total_tokens"] == 5542
+
+
+def test_case_66_enrichment_explains_dropped_stores_reasons() -> None:
+    """Case 66.2 (issue #19): enrich-restaurants 6 → 3 落選店家必須記錄具體淘汰原因與分數。"""
+    from src.agent.stages.enrichment.scoring import explain_dropped_stores, rank_and_select_top_stores
+
+    candidates = [
+        {
+            "name": "今半本店",
+            "name_ja": "今半本店",
+            "tabelog_url": "https://tabelog.com/tokyo/1/",
+            "tabelog_rating": 3.75,
+            "rating": 4.4,
+            "distance_meters": 200,
+        },
+        {
+            "name": "ちんや",
+            "name_ja": "ちんや",
+            "tabelog_url": "https://tabelog.com/tokyo/2/",
+            "tabelog_rating": 3.68,
+            "rating": 4.3,
+            "distance_meters": 250,
+        },
+        {
+            "name": "米久本店",
+            "name_ja": "米久本店",
+            "tabelog_url": "https://tabelog.com/tokyo/3/",
+            "tabelog_rating": 3.62,
+            "rating": 4.2,
+            "distance_meters": 300,
+        },
+        # 1) 與今半本店撞同一個 tabelog_url
+        {
+            "name": "今半本店 別館",
+            "name_ja": "今半本店",
+            "tabelog_url": "https://tabelog.com/tokyo/1/",
+            "tabelog_rating": 3.75,
+            "rating": 4.4,
+            "distance_meters": 400,
+        },
+        # 2) 品類不符被扣分淘汰
+        {
+            "name": "WAGYU SUKIYAKI 極〜GOKU〜",
+            "name_ja": "WAGYU SUKIYAKI 極〜GOKU〜",
+            "tabelog_url": None,
+            "tabelog_rating": None,
+            "rating": 4.8,
+            "distance_meters": 150,
+            "category_mismatch": True,
+        },
+        # 3) 單純分數排在 Top 3 之外
+        {
+            "name": "和牛とカニ 浅草店",
+            "name_ja": "和牛とカニ 浅草店",
+            "tabelog_url": "https://tabelog.com/tokyo/6/",
+            "tabelog_rating": 3.30,
+            "rating": 4.1,
+            "distance_meters": 350,
+        },
+    ]
+
+    top = rank_and_select_top_stores(candidates, top_k=3)
+    dropped = explain_dropped_stores(candidates, top)
+
+    assert len(top) == 3
+    assert len(dropped) == 3
+    reasons_by_name = {d["name"]: d["reason"] for d in dropped}
+    assert reasons_by_name["今半本店"] == "duplicate_tabelog_url"
+    assert reasons_by_name["WAGYU SUKIYAKI 極〜GOKU〜"] == "category_mismatch"
+    assert reasons_by_name["和牛とカニ 浅草店"] == "ranked_out"
+    assert all("foodie_score" in d and "tabelog_matched" in d for d in dropped)
+
+
+@pytest.mark.asyncio
+async def test_case_66_run_context_filter_and_webhook_event_logging(caplog: pytest.LogCaptureFixture) -> None:
+    """Case 66.3 (issue #19): LogRecord 自動帶入目前 run_id，且 webhook 記錄事件類型或忽略原因。"""
+    import logging
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from src.agent.trace import AgentTraceLogger, finalize_current_run
+    from src.bot.handlers import TelegramBotHandler
+    from src.services.diagnostics import InMemoryLogBuffer, RunContextFilter
+
+    # 1. RunContextFilter 在 Pipeline 執行中注入 run_id，結束後還原為 "-"
+    fake_run_id = uuid4()
+    mock_repo = MagicMock()
+    mock_repo.create_agent_run = AsyncMock(return_value=fake_run_id)
+    mock_repo.update_agent_run = AsyncMock()
+
+    buf = InMemoryLogBuffer()
+    buf.addFilter(RunContextFilter())
+    test_logger = logging.getLogger("test.case66.run_context")
+    test_logger.addHandler(buf)
+    try:
+        tl = AgentTraceLogger(trace_repo=mock_repo)
+        await tl.start_run(chat_id=1, user_query="test")
+        test_logger.warning("inside pipeline")
+        await finalize_current_run()
+        test_logger.warning("outside pipeline")
+    finally:
+        test_logger.removeHandler(buf)
+
+    entries = buf.get_logs(limit=10, min_level="WARNING")
+    by_msg = {e["message"]: e["run_id"] for e in entries}
+    assert by_msg["inside pipeline"] == str(fake_run_id)
+    assert by_msg["outside pipeline"] == "-"
+
+    # 2. handle_update 對 /status 指令與非訊息事件都要記錄清楚的事件類型
+    handler = TelegramBotHandler(
+        agent_engine=MagicMock(),
+        session_repo=MagicMock(),
+        bot=MagicMock(),
+    )
+    handler._send_telegram_message = AsyncMock()  # type: ignore[method-assign]
+    with caplog.at_level(logging.INFO, logger="src.bot.handlers"):
+        await handler.handle_update({"update_id": 990001, "callback_query": {"id": "cb1"}})
+        await handler.handle_update(
+            {
+                "update_id": 990002,
+                "message": {"chat": {"id": 42}, "from": {"id": 42}, "text": "/status"},
+            }
+        )
+
+    assert "Ignoring non-message Telegram update_id=990001" in caplog.text
+    assert "callback_query" in caplog.text
+    assert "Handling command update_id=990002, chat_id=42, command=/status" in caplog.text
