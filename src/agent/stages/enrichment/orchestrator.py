@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from src.agent.stages.enrichment.geocoding import _hydrate_station_walking_distances
 from src.agent.stages.enrichment.reviews import enrich_foodie_reviews
-from src.agent.stages.enrichment.scoring import apply_deterministic_constraints
+from src.agent.stages.enrichment.scoring import apply_deterministic_constraints, explain_dropped_stores
 
 if TYPE_CHECKING:
     from src.agent.pipeline import FoodRecommendationFSM
@@ -129,9 +129,17 @@ async def execute_state_3_parallel_tabelog(
             target_place_types=target_place_types,
         )
 
-    # 5. 老饕綜合加權重排，精選 Top 3（同步萃取未入選之延伸站點高分老店）
+    # 5. 老饕綜合加權重排，精選 Top 3（同步萃取未入選之延伸站點高分老店與淘汰原因摘要）
     top_stores = fsm.rank_and_select_top_stores(final_enriched, top_k=3)
+    dropped_stores = explain_dropped_stores(final_enriched, top_stores)
+    fsm._last_enrichment_dropped = dropped_stores
     fsm._last_distant_station_gems = _extract_distant_station_gems(final_enriched, top_stores)
+    if dropped_stores:
+        dropped_summary = ", ".join(
+            f"{d['name']}({d['reason']}, score={d['foodie_score']}, tabelog={d['tabelog_rating']})"
+            for d in dropped_stores
+        )
+        logger.info(f"Stage 3 enrichment dropped {len(dropped_stores)}/{len(final_enriched)}: {dropped_summary}")
 
     # 6. 為最終入選的 Top 店家平行豐富定向老饕食評與車站步行距離
     if top_stores:
@@ -179,7 +187,11 @@ async def execute_state_3_parallel_tabelog(
         action_type="state_3_tabelog",
         tool_name="parallel_tabelog_enrichment",
         tool_input={"stores_count": len(places), "stores_searched": stores_input_summary},
-        tool_output={"selected_count": len(top_stores), "aligned_stores": stores_output_summary},
+        tool_output={
+            "selected_count": len(top_stores),
+            "aligned_stores": stores_output_summary,
+            "dropped_stores": dropped_stores,
+        },
         latency_ms=latency,
     )
     return top_stores

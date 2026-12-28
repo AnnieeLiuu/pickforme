@@ -31,6 +31,12 @@ def get_current_trace_logger() -> Optional["AgentTraceLogger"]:
     return _current_logger.get()
 
 
+def get_current_run_id() -> Optional[UUID]:
+    """回傳目前請求所屬的 run_id (不在 Pipeline 執行中時為 None)，供日誌關聯使用"""
+    state = _current_run.get()
+    return state.run_id if state else None
+
+
 async def finalize_current_run() -> None:
     """Pipeline finally 保底收尾 (冪等)：提前 return 而未呼叫 finish_run 的路徑以 completed 結束，並清除 context。
 
@@ -147,13 +153,30 @@ class AgentTraceLogger:
             return
         state.finished = True
 
+        # 累加同一 run 內所有緩衝 LLM 呼叫的 total_tokens，避免只記到最後一個 Stage 的 token 數 (issue #19)
+        if state.llm_calls:
+            resolved_tokens: Optional[int] = sum(int(c.get("total_tokens") or 0) for c in state.llm_calls)
+        else:
+            resolved_tokens = total_tokens
+
+        resolved_model = model_used
+        if resolved_model is None and state.llm_calls:
+            for call in reversed(state.llm_calls):
+                if call.get("status") == "ok" and call.get("model"):
+                    resolved_model = str(call["model"])
+                    break
+
         total_latency_ms = int((time.time() - state.start_time) * 1000)
+        logger.info(
+            f"Pipeline finished: status={status}, model={resolved_model}, "
+            f"total_tokens={resolved_tokens}, latency_ms={total_latency_ms}"
+        )
         try:
             await self.repo.update_agent_run(
                 run_id=state.run_id,
                 status=status,
-                model_used=model_used,
-                total_tokens=total_tokens,
+                model_used=resolved_model,
+                total_tokens=resolved_tokens,
                 latency_ms=total_latency_ms,
             )
         except Exception as e:

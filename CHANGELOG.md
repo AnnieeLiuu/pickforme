@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **補齊 3 項可觀測性紀錄缺口 (`src/agent/trace.py`, `src/services/diagnostics.py`, `src/main.py`, `src/bot/handlers.py`, `src/agent/pipeline.py`, `src/agent/stages/enrichment/`)**，issue #19：
+  - **Log 帶 `run_id` 與事件／階段追蹤**：透過 `RunContextFilter` 自動在所有 Cloud Run log 與 `InMemoryLogBuffer` 注入 `[run=<run_id>]`；`handle_update` 補齊指令（`/status`、`/logs` 等）、定位與忽略事件類型 log；`pipeline.py` 與 `trace.py` 補上階段進出與結束狀態 log。
+  - **Enrichment 6 → 3 淘汰原因**：新增 `explain_dropped_stores()`，將落選店家的原因（`duplicate_tabelog_url`、`duplicate_name`、`category_mismatch`、`constraint_violation`、`ranked_out`）與分數同步記到 Neon `state_3_tabelog`、Langfuse `enrich-restaurants` span 與 Cloud Run log。
+  - **累加 `agent_runs.total_tokens`**：`finish_run` 改為累加同一 run 內所有緩衝 LLM 呼叫的 `total_tokens`，修正先前只記最後一次 Stage 4 token 數的問題。
+  - 回歸測試：`tests/test_real_world_regressions.py` Case 66。
+
 ### Changed
 - **預設主力 LLM 改為 `gemini-3.5-flash-lite`、備援為 Groq Qwen，並移除本機 Ollama (`src/config.py`, `src/agent/llm_client.py`, `src/agent/core.py`)**，issue #17：
   - `gemini-3.8-flash` 在 Google 端持續過載（HTTP 503／Timeout），改用實測穩定回傳 200（約 0.9s）的 `gemini-3.5-flash-lite` 作為預設主力，`Groq`（`qwen/qwen3.8-27b` 等）作為第二順位備援。

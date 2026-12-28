@@ -265,7 +265,9 @@ class FoodRecommendationFSM:
         """FSM 狀態機執行主入口"""
         self.early_response = None
         self._last_distant_station_gems = []
+        self._last_enrichment_dropped: list[dict[str, Any]] = []
         run_id = await self.trace_logger.start_run(chat_id=chat_id, user_query=user_message)
+        logger.info(f"Pipeline started (chat_id={chat_id}, has_location={user_location is not None})")
         # Langfuse trace id 由 Neon run_id 推導，兩邊用同一個 ID 互查 (trace_id_for_run)
         trace = telemetry.start_trace(
             name="handle-user-request",
@@ -287,6 +289,9 @@ class FoodRecommendationFSM:
                 output_data={k: parsed.get(k) for k in ("intent", "location", "cuisine") if k in parsed},
             )
             intent = parsed.get("intent", "search")
+            logger.info(
+                f"Stage 1 intent done: intent={intent}, location={parsed.get('location')}, cuisine={parsed.get('cuisine')}"
+            )
 
             # 分支 0: QuickPassGate 0ms 直接秒回 (問候/道謝/健康檢查/安全絆線)
             if intent == "fast_reply":
@@ -534,6 +539,7 @@ class FoodRecommendationFSM:
                 raw_cuisine=run_ctx.cuisine,
             )
             telemetry.end_span(span_s2, output_data={"candidate_count": len(candidates)})
+            logger.info(f"Stage 2 places_search done: candidates={len(candidates)}")
             if not candidates:
                 await self.trace_logger.finish_run(status="completed")
                 no_cand_msg = f"抱歉，在 {run_ctx.location_name or '該地點'} 週邊暫時未檢索到更多符合「{run_ctx.cuisine}」的高評價餐廳，建議可更換地標或料理關鍵字再次搜尋。"
@@ -560,7 +566,15 @@ class FoodRecommendationFSM:
             # 3.5 pgvector 語意重排與食評亮點萃取 (RAG)
             rerank_query = f"{run_ctx.user_message} {run_ctx.modifier}" if run_ctx.modifier else run_ctx.user_message
             enriched_stores = await self.semantic_rerank_reviews(rerank_query, enriched_stores)
-            telemetry.end_span(span_s3, output_data={"enriched_count": len(enriched_stores)})
+            telemetry.end_span(
+                span_s3,
+                output_data={
+                    "enriched_count": len(enriched_stores),
+                    "selected_stores": [s.get("name_ja") or s.get("name") for s in enriched_stores],
+                    "dropped_stores": self._last_enrichment_dropped,
+                },
+            )
+            logger.info(f"Stage 3 enrichment done: selected={len(enriched_stores)}/{len(candidates)}")
 
             # 方案 1A 二段式進度更新 (進度 2 - 準備寫卡片)
             if on_progress:

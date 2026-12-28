@@ -277,3 +277,66 @@ def rank_and_select_top_stores(
         s["rank_badge"] = rank_badges[idx] if idx < len(rank_badges) else f"#{idx + 1}"
 
     return top_stores
+
+
+def explain_dropped_stores(
+    all_enriched: list[dict[str, Any]],
+    top_stores: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """為未入選 Top K 的候選店家產出明確淘汰原因摘要，供 Neon / Langfuse / Cloud Run 追蹤 (issue #19)。"""
+    if not all_enriched:
+        return []
+
+    top_ids = {id(s) for s in top_stores}
+    ranked = sorted(all_enriched, key=calculate_foodie_score, reverse=True)
+
+    # 重現 rank_and_select_top_stores 的 URL 與名稱去重邏輯，準確區分重複淘汰與分數落選
+    best_for_url: dict[str, dict[str, Any]] = {}
+    for s in ranked:
+        t_url = s.get("tabelog_url")
+        if not t_url:
+            continue
+        current = best_for_url.get(t_url)
+        if current is None or _branch_suffix_len(s) > _branch_suffix_len(current):
+            best_for_url[t_url] = s
+
+    seen_names: set[str] = set()
+    dropped: list[dict[str, Any]] = []
+    for s in ranked:
+        t_url = s.get("tabelog_url")
+        raw_name = str(s.get("name_ja") or s.get("name") or "")
+        clean_name = re.sub(r"[\s\-_・，,（）()]+", "", raw_name).lower()
+
+        if id(s) in top_ids:
+            if clean_name:
+                seen_names.add(clean_name)
+            continue
+
+        if t_url and best_for_url.get(t_url) is not s:
+            reason = "duplicate_tabelog_url"
+        elif clean_name and clean_name in seen_names:
+            reason = "duplicate_name"
+        elif s.get("category_mismatch") is True:
+            reason = "category_mismatch"
+        elif s.get("constraint_violation") is True:
+            reason = "constraint_violation"
+        else:
+            reason = "ranked_out"
+
+        if clean_name and reason not in ("duplicate_tabelog_url", "duplicate_name"):
+            seen_names.add(clean_name)
+
+        dropped.append(
+            {
+                "name": raw_name,
+                "reason": reason,
+                "foodie_score": round(calculate_foodie_score(s), 3),
+                "tabelog_rating": s.get("tabelog_rating"),
+                "google_rating": s.get("rating") or s.get("google_rating"),
+                "tabelog_matched": bool(t_url),
+                "category_mismatch": bool(s.get("category_mismatch")),
+                "constraint_violation": bool(s.get("constraint_violation")),
+            }
+        )
+
+    return dropped
