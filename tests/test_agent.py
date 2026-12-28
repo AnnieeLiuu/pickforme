@@ -106,12 +106,29 @@ async def test_llm_client_groq_primary():
 
 
 @pytest.mark.asyncio
+async def test_llm_client_gemini_primary_default():
+    client = LLMClient()
+
+    with (
+        patch("src.config.settings.GEMINI_API_KEY", "fake_gemini_key"),
+        patch.object(
+            client,
+            "_call_openai_compatible_api",
+            AsyncMock(return_value=({"role": "assistant", "content": "Gemini Flash Lite 推薦！"}, 80)),
+        ),
+    ):
+        content, model, tokens = await client.call_text([{"role": "user", "content": "hi"}])
+        assert model == "gemini-3.5-flash-lite"
+        assert content == "Gemini Flash Lite 推薦！"
+        assert tokens == 80
+
+
+@pytest.mark.asyncio
 async def test_llm_client_failover_gemini_to_groq():
     client = LLMClient()
 
     with (
         patch("src.config.settings.LLM_PRIMARY_PROVIDER", "gemini"),
-        patch.object(client, "_is_ollama_online", AsyncMock(return_value=False)),
         patch("src.config.settings.GEMINI_API_KEY", "fake_gemini_key"),
         patch("src.config.settings.GROQ_API_KEY", "fake_groq_key"),
     ):
@@ -133,22 +150,23 @@ async def test_llm_client_failover_gemini_to_groq():
 
 
 @pytest.mark.asyncio
-async def test_llm_client_ollama_primary():
+async def test_llm_client_no_ollama_fallback_when_cloud_fails():
     client = LLMClient()
+    assert not hasattr(client, "_try_ollama")
+    assert not hasattr(client, "_is_ollama_online")
 
     with (
-        patch("src.config.settings.LLM_PRIMARY_PROVIDER", "ollama"),
-        patch.object(client, "_is_ollama_online", AsyncMock(return_value=True)),
+        patch("src.config.settings.LLM_PRIMARY_PROVIDER", "gemini"),
+        patch("src.config.settings.GEMINI_API_KEY", "fake_gemini_key"),
+        patch("src.config.settings.GROQ_API_KEY", "fake_groq_key"),
         patch.object(
             client,
             "_call_openai_compatible_api",
-            AsyncMock(return_value=({"role": "assistant", "content": "Ollama 本地推薦！"}, 80)),
+            AsyncMock(side_effect=Exception("Cloud unavailable")),
         ),
     ):
-        content, model, tokens = await client.call_text([{"role": "user", "content": "hi"}])
-        assert "ollama" in model
-        assert content == "Ollama 本地推薦！"
-        assert tokens == 80
+        with pytest.raises(RuntimeError, match="All LLM endpoints failed"):
+            await client.call_text([{"role": "user", "content": "hi"}])
 
 
 @pytest.mark.asyncio

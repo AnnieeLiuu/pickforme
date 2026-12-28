@@ -7,6 +7,10 @@
 ## [Unreleased]
 
 ### Changed
+- **預設主力 LLM 改為 `gemini-3.5-flash-lite`、備援為 Groq Qwen，並移除本機 Ollama (`src/config.py`, `src/agent/llm_client.py`, `src/agent/core.py`)**，issue #17：
+  - `gemini-3.8-flash` 在 Google 端持續過載（HTTP 503／Timeout），改用實測穩定回傳 200（約 0.9s）的 `gemini-3.5-flash-lite` 作為預設主力，`Groq`（`qwen/qwen3.8-27b` 等）作為第二順位備援。
+  - 移除本機 Ollama 離線備援（`_is_ollama_online`、`_try_ollama` 與 `OLLAMA_*` 設定），簡化 Cloud Run 部署與測試設定。
+  - 同步更新 `.env.example`、`docs/ARCHITECTURE.md`、`README.md`、`AGENTS.md` 與單元／回歸測試。
 - **開發流程依改動大小分級，細節拆到 `docs/WORKFLOW.md`**，issue #15：
   - 小改動只需簡短 issue 與 PR；中改動在 issue 內寫計畫；只有大改動（架構、schema、新功能）才寫 `docs/plans/` 計畫並請 subagent 審查。Playwright 驗收只在儀表板有改時才做。
   - 新增「避免鑽牛角尖」原則：先評估多常發生 × 多嚴重，罕見情況只記錄；調查設時間上限；修到觀察到的錯就停。

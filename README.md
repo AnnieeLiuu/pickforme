@@ -38,10 +38,9 @@
 7. **零幻覺確定性數值護欄與防漂移合約測試 (Deterministic Guardrail & Contract Testing)**：
    - **Scoped Anchor 區塊錨點隔離**：自主研發 <0.5ms 毫秒級確定性護欄，按店家獨立切割片段並以前後強語境錨點精確核對校正，確保評分與距離 100% 精準無幻覺。
    - **CI Prompt-Code 合約測試**：在 CI Pipeline 實作雙向合約檢核，若提示詞範本演更引發關鍵字漂移，自動報警阻擋 Commit。
-8. **多級雲端+地端 LLM 容錯降級鏈 (Multi-Tier LLM Failover)**：
-   - **主力**：Groq `qwen/qwen3.8-27b` / `openai/gpt-oss-120b`（極速推論，延遲 ~0.7s）。
-   - **備援**：Gemini 3.8 Flash（Google AI Studio 穩定雲端主力）。
-   - **離線保底**：本機 Ollama `qwen2.5:3b`（0 API 費用、斷網仍可運行）。
+8. **多級雲端 LLM 容錯降級鏈 (Multi-Tier LLM Failover)**：
+   - **主力**：Gemini 3.5 Flash Lite（Google AI Studio 極速雲端主力，延遲 <1s）。
+   - **備援**：Groq `qwen/qwen3.8-27b` / `openai/gpt-oss-120b`（429/503 自動降級備援）。
    - 支援動態讀取 `Retry-After` 標頭之退避重試與全自動降級。
 
 ---
@@ -58,11 +57,9 @@ graph TD
     Gate -->|"通過快篩 [Sanitized Context / Observation Masking]"| FSM["自研 4 階段 FSM 狀態機 (FoodRecommendationFSM)"]
     
     subgraph MultiTierLLM ["🧠 多級 LLM 推論核心 (LLMClient + Pydantic Self-Correction)"]
-        Groq["🥇 Groq qwen3.8 / gpt-oss (0.7s 極速主力)"]
-        Gemini["🥈 Gemini 3.8 Flash (429 自動備援)"]
-        Ollama["🥉 本機 Ollama qwen2.5 (離線保底)"]
-        Groq -.->|429/異常降級| Gemini
-        Gemini -.->|離線降級| Ollama
+        Gemini["🥇 Gemini 3.5 Flash Lite (極速雲端主力)"]
+        Groq["🥈 Groq qwen3.8 / gpt-oss (429/503 自動備援)"]
+        Gemini -.->|429/503/異常降級| Groq
     end
 
     subgraph DeterministicPipeline ["⚡ 確定性 4 階段狀態機流水線 (Typed FSMRunContext)"]
@@ -166,11 +163,10 @@ PORT=8080
 DATABASE_URL=postgresql://user:password@ep-cool-cloud.neon.tech/neondb?sslmode=require
 
 # LLM Providers (支援自動容錯)
-LLM_PRIMARY_PROVIDER=groq
-GROQ_API_KEY=gsk_...
+LLM_PRIMARY_PROVIDER=gemini
+GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_API_KEY=AIza...
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=qwen2.5:3b
+GROQ_API_KEY=gsk_...
 
 # Google API
 GOOGLE_PLACES_API_KEY=AIza...

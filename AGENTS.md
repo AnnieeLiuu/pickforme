@@ -8,7 +8,7 @@ Welcome to **PickForMe** — a high-performance Japan Food AI Agent system built
 
 - **Core Entry & Bot**: `src/main.py` (FastAPI Webhook), `src/bot/handlers.py` (Telegram handler), `src/agent/core.py` (Facade).
 - **FSM Pipeline**: `src/agent/pipeline.py` & `src/agent/stages/` (Deterministic 4-Stage FSM: intent, places_search, enrichment, synthesis).
-- **Multi-Provider LLM**: `src/agent/llm_client.py` (Groq primary ➡️ Gemini Flash ➡️ Ollama fallback, 429 Retry-After backoff).
+- **Multi-Provider LLM**: `src/agent/llm_client.py` (Gemini Flash Lite primary ➡️ Groq fallback, 429 Retry-After backoff).
 - **Services & DB**: `src/services/` (Tabelog Scraper, Entity Resolver, Cuisine Guide), `src/db/` (Neon Postgres schema & repositories).
 
 ---

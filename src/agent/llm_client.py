@@ -17,7 +17,7 @@ GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/cha
 GROQ_OPENAI_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 GROQ_FALLBACK_MODELS: tuple[str, ...] = ("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
-GEMINI_PRIMARY_MODEL = "gemini-3.8-flash"
+GEMINI_PRIMARY_MODEL = "gemini-3.5-flash-lite"
 
 
 def get_active_groq_models() -> tuple[str, ...]:
@@ -50,18 +50,6 @@ class LLMClient:
 
     def __init__(self) -> None:
         pass
-
-    async def _is_ollama_online(self) -> bool:
-        """發送 0.5s 極速 Ping 探測本機 Ollama 服務是否啟動"""
-        if not getattr(settings, "OLLAMA_ENABLED", True):
-            return False
-        base_url = getattr(settings, "OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-        try:
-            async with httpx.AsyncClient(timeout=0.5) as client:
-                resp = await client.get(f"{base_url}/api/tags")
-                return resp.status_code == 200
-        except Exception:
-            return False
 
     async def _call_openai_compatible_api(
         self,
@@ -243,32 +231,6 @@ class LLMClient:
             errors.append(f"Gemini: {e}")
         return None
 
-    async def _try_ollama(
-        self,
-        messages: list[dict[str, Any]],
-        errors: list[str],
-        response_format: Optional[dict[str, Any]] = None,
-    ) -> Optional[tuple[str, str, int]]:
-        """嘗試使用本機 Ollama 離線模型"""
-        if not await self._is_ollama_online():
-            return None
-        try:
-            ollama_url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/v1/chat/completions"
-            msg_resp, tokens = await self._call_openai_compatible_api(
-                url=ollama_url,
-                api_key="ollama",
-                model=settings.OLLAMA_MODEL,
-                messages=messages,
-                response_format=response_format,
-                timeout=90.0,
-            )
-            logger.info(f"Successfully processed by local Ollama ({settings.OLLAMA_MODEL})")
-            return str(msg_resp.get("content", "")), f"ollama ({settings.OLLAMA_MODEL})", tokens
-        except Exception as e:
-            logger.warning(f"Ollama local LLM call failed: {e}. Falling back to other providers...")
-            errors.append(f"Ollama ({settings.OLLAMA_MODEL}): {e}")
-        return None
-
     async def call_text(
         self,
         messages: list[dict[str, Any]],
@@ -277,7 +239,7 @@ class LLMClient:
     ) -> tuple[str, str, int]:
         """純文字問答呼叫 (回傳 content, model_used, tokens；支援單次呼叫指定 preferred_provider)"""
         errors: list[str] = []
-        primary = str(preferred_provider or getattr(settings, "LLM_PRIMARY_PROVIDER", "groq") or "groq").lower()
+        primary = str(preferred_provider or getattr(settings, "LLM_PRIMARY_PROVIDER", "gemini") or "gemini").lower()
 
         if primary == "groq":
             groq_models = get_active_groq_models()
@@ -291,16 +253,10 @@ class LLMClient:
                 res = await self._try_groq(messages, errors, response_format=response_format, models=groq_models[1:])
                 if res is not None:
                     return res
-            res = await self._try_ollama(messages, errors, response_format=response_format)
-            if res is not None:
-                return res
             raise RuntimeError(f"All LLM endpoints failed. Errors: {'; '.join(errors)}")
-        elif primary == "ollama":
-            pipeline = [self._try_ollama, self._try_gemini, self._try_groq]
-        else:  # "gemini" or default
-            pipeline = [self._try_gemini, self._try_groq, self._try_ollama]
 
-        for try_fn in pipeline:
+        # "gemini" or default: Gemini Flash Lite primary -> Groq fallback
+        for try_fn in (self._try_gemini, self._try_groq):
             result = await try_fn(messages, errors, response_format=response_format)
             if result is not None:
                 return result

@@ -15,7 +15,6 @@ _UNREACHABLE_BRIDGE_URL = "http://invalid.invalid/agent/diagnose"
 os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = _UNREACHABLE_DATABASE_URL
 os.environ["IDE_AGENT_BRIDGE_URL"] = _UNREACHABLE_BRIDGE_URL
-os.environ["OLLAMA_ENABLED"] = "false"
 
 import pytest  # noqa: E402
 from src.config import Settings, settings  # noqa: E402
@@ -29,7 +28,7 @@ for _field_name in Settings.model_fields:
         os.environ[_field_name] = ""
 
 # 以「不讀 .env」的設定（＝ CI 等價：程式預設值＋上方環境變數）覆寫同一個單例物件，
-# 讓本機 .env 的任何值（含 LLM_PRIMARY_PROVIDER、OLLAMA_MODEL 等）都不影響測試。
+# 讓本機 .env 的任何值（含 LLM_PRIMARY_PROVIDER、GEMINI_MODEL 等）都不影響測試。
 _ci_equivalent_settings = Settings(_env_file=None)
 for _field_name in Settings.model_fields:
     setattr(settings, _field_name, getattr(_ci_equivalent_settings, _field_name))

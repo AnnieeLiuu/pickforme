@@ -5,7 +5,7 @@
     python scripts/check_live_models.py
 
 驗證 `src/agent/llm_client.py` 中設定的 Groq 與 Gemini 模型是否仍存在於遠端官方服務清單，
-並可即時回傳 200 OK，避免模型默默下線導致系統退化至本機 Ollama。
+並可即時回傳 200 OK，避免模型默默下線導致降級鏈失效。
 """
 
 import asyncio

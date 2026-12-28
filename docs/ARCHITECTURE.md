@@ -19,11 +19,9 @@ graph TD
     Gate -->|"0ms Fast-Reply / 結構化路由"| FSM["⚙️ 自研 4 階段狀態機 (FoodRecommendationFSM)"]
 
     subgraph LLMTier ["🧠 多級 LLM 推論核心 (LLMClient + Pydantic Self-Correction)"]
-        Groq["🥇 Groq llama-3.3-70b (0.7s 極速主力)"]
-        Gemini["🥈 Gemini 2.0 Flash (429 自動備援)"]
-        Ollama["🥉 本機 Ollama qwen2.5 (離線保底)"]
-        Groq -.->|429/異常降級| Gemini
-        Gemini -.->|離線降級| Ollama
+        Gemini["🥇 Gemini 3.5 Flash Lite (極速雲端主力)"]
+        Groq["🥈 Groq qwen3.8 / gpt-oss (429/503 自動備援)"]
+        Gemini -.->|429/503/異常降級| Groq
     end
 
     subgraph StorageTier ["🗄️ 冷熱資料儲存分層與雙層記憶引擎"]
@@ -103,7 +101,7 @@ graph TD
      - 核心品牌 Token 高度相符 (>= 0.85) ➔ 直接命中 (`rule_high`)。
      - 搜尋引擎首位店家主幹完全吻合 ➔ 信任搜尋結果首選 (`top1_core_match`, 0.92)。
   2. **Level 2: LLM 智能裁決 (Smart Arbiter)**：
-     - 灰色地帶 (0.40 ~ 0.85)：異構店名、日英文夾雜、長品類修飾詞，自動由 Groq Qwen 3.8 27B（<300ms）或 Gemini 3.8 Flash 進行語意判定 (`llm_verify`)。
+     - 灰色地帶 (0.40 ~ 0.85)：異構店名、日英文夾雜、長品類修飾詞，自動由 Gemini 3.5 Flash Lite 或 Groq Qwen 3.8 27B 進行語意判定 (`llm_verify`)。
   3. **匹配失敗兜底**：標註「Tabelog 暫無評分，以 Google 為依據」，確保零幻覺。
 
 ### C. 全方位預熱 Worker 與官方權威深度爬蟲 (`src/worker/prewarm.py`, `src/services/authority_scraper.py`)
@@ -348,7 +346,7 @@ flowchart TD
 - **線上可觀測性與即時監控 (Production Observability & Tracing)**：
   - **Langfuse Cloud 整合 (`src/services/telemetry.py`)**：將每次 Telegram 對話請求包裝為以動詞優先（`handle-user-request`）的頂層 Trace，各階段以標準 Span（`classify-intent`, `search-places`, `enrich-restaurants`, `synthesize-recommendations`, `handle-chitchat`, `explore-culture`）細緻化記錄，底層 LLM 呼叫記錄為 Generation，精準掌握模型降級、Token 消耗、延遲分佈與壞案例標註。
   - **Fail-Open 優雅降級與 0ms 離線 Mock 保證**：未填寫 API Key 或處於 `ENVIRONMENT=test` 時，自動啟用無侵入 NoOp 物件，確保單元測試 0 外部請求、0 延遲與 100% 業務隔離。
-  - **測試設定隔離約定 (`tests/conftest.py`)**：`src/config.py` 的 `settings` 單例於 import 時讀取 `.env`，因此 conftest 必須在任何 `src` import 前覆寫設定：測試期間 `settings` 等同「無 `.env` 的 CI」（`Settings(_env_file=None)`），`DATABASE_URL`／`IDE_AGENT_BRIDGE_URL` 指向無法解析的 `invalid.invalid`，`OLLAMA_ENABLED=false`，所有 KEY／TOKEN／SECRET 欄位為空；冷歸檔不上傳 GCS。另由 autouse 網路守門（`tests/network_guard.py`）在 httpx、socket、psycopg／psycopg_pool 與全域 `db_pool` 各層阻斷並記錄所有對外連線，有任何違規即讓測試失敗——即使受測程式吞掉例外；只放行 in-process ASGI 與 asyncio 內部 socketpair。測試若需要特定設定或外部依賴，一律以 `monkeypatch`／`patch.object(...)` 顯式設定或 mock（Case 60、61、62）。
+  - **測試設定隔離約定 (`tests/conftest.py`)**：`src/config.py` 的 `settings` 單例於 import 時讀取 `.env`，因此 conftest 必須在任何 `src` import 前覆寫設定：測試期間 `settings` 等同「無 `.env` 的 CI」（`Settings(_env_file=None)`），`DATABASE_URL`／`IDE_AGENT_BRIDGE_URL` 指向無法解析的 `invalid.invalid`，所有 KEY／TOKEN／SECRET 欄位為空；冷歸檔不上傳 GCS。另由 autouse 網路守門（`tests/network_guard.py`）在 httpx、socket、psycopg／psycopg_pool 與全域 `db_pool` 各層阻斷並記錄所有對外連線，有任何違規即讓測試失敗——即使受測程式吞掉例外；只放行 in-process ASGI 與 asyncio 內部 socketpair。測試若需要特定設定或外部依賴，一律以 `monkeypatch`／`patch.object(...)` 顯式設定或 mock（Case 60、61、62）。
 - **快取維護與雙層對話記憶 (Cache TTL & Two-Tier Session Memory)**：
   - **7 天 Tabelog 快取 TTL**：Neon DB 快取超過 7 天自動觸發背景爬蟲刷新，平衡評分即時性與抓取頻率。
   - **3 輪對話歷史記憶**：`chat_sessions` 自動保存最近 3 輪對話內容，支援自然語言追問（如「第 2 家有開嗎？」）。
